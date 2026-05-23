@@ -44,6 +44,10 @@ def create_app() -> FastAPI:
     from app.api.projects import project_router, projects_router
     app.include_router(projects_router)
     app.include_router(project_router)
+    from app.api.cases import router as cases_router
+    app.include_router(cases_router)
+    from app.api.recorder import router as recorder_router
+    app.include_router(recorder_router)
 
     return app
 

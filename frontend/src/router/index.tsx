@@ -30,9 +30,34 @@ export const router = createBrowserRouter([
         path: "dashboard",
         element: <div>Dashboard Page (P2)</div>,
       },
+      // Namespace-prefixed case routes
       {
-        path: "cases",
-        element: <div>Test Cases Page (P2)</div>,
+        path: ":ns/cases",
+        lazy: async () => {
+          const { default: CaseList } = await import("../pages/CaseList");
+          return { Component: CaseList };
+        },
+      },
+      {
+        path: ":ns/cases/new",
+        lazy: async () => {
+          const { default: CaseEditor } = await import("../pages/CaseEditor");
+          return { Component: CaseEditor };
+        },
+      },
+      {
+        path: ":ns/cases/:id",
+        lazy: async () => {
+          const { default: CaseEditor } = await import("../pages/CaseEditor");
+          return { Component: CaseEditor };
+        },
+      },
+      {
+        path: ":ns/record",
+        lazy: async () => {
+          const { default: RecordPage } = await import("../pages/RecordPage");
+          return { Component: RecordPage };
+        },
       },
     ],
   },

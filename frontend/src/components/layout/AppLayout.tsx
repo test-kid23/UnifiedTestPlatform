@@ -3,8 +3,9 @@ import {
   ProjectOutlined,
   DashboardOutlined,
   ExperimentOutlined,
+  VideoCameraOutlined,
 } from "@ant-design/icons";
-import { useNavigate, Outlet, useLocation, Navigate, Link } from "react-router-dom";
+import { useNavigate, Outlet, useLocation, Link } from "react-router-dom";
 import { useAuthStore } from "../../stores/useAuthStore";
 
 const { Header, Sider, Content } = Layout;
@@ -18,6 +19,17 @@ export default function AppLayout() {
   const handleLogout = () => {
     logout();
     navigate("/login");
+  };
+
+  // Determine selected menu key based on pathname pattern
+  // Supports both flat paths (/cases) and namespaced paths (/:ns/cases)
+  const getSelectedKey = (): string => {
+    const path = location.pathname;
+    if (path.match(/^\/\d+\/cases/)) return "/cases";
+    if (path.match(/^\/\d+\/record/)) return "/record";
+    if (path === "/dashboard") return "/dashboard";
+    if (path === "/projects" || path === "/" || path.match(/^\/\d+/)) return "/projects";
+    return path;
   };
 
   const menuItems = [
@@ -36,7 +48,24 @@ export default function AppLayout() {
       icon: <ExperimentOutlined />,
       label: "Test Cases",
     },
+    {
+      key: "/record",
+      icon: <VideoCameraOutlined />,
+      label: "录制",
+    },
   ];
+
+  const handleMenuClick = (key: string) => {
+    // If the route requires a namespace prefix and we can extract one from the current path
+    const namespaceMatch = location.pathname.match(/^\/(\d+)\//);
+    const namespace = namespaceMatch ? namespaceMatch[1] : null;
+
+    if (namespace && (key === "/cases" || key === "/record")) {
+      navigate(`/${namespace}${key}`);
+    } else {
+      navigate(key);
+    }
+  };
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -69,9 +98,9 @@ export default function AppLayout() {
         <Menu
           theme="dark"
           mode="inline"
-          selectedKeys={[location.pathname]}
+          selectedKeys={[getSelectedKey()]}
           items={menuItems}
-          onClick={({ key }) => navigate(key)}
+          onClick={({ key }) => handleMenuClick(key)}
         />
       </Sider>
       <Layout style={{ marginLeft: 200 }}>
