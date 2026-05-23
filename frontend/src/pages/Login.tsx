@@ -122,7 +122,7 @@ export default function Login() {
 
   return (
     <div style={containerStyle}>
-      <Card style={cardStyle} bodyStyle={{ padding: "32px" }}>
+      <Card style={cardStyle} styles={{ body: { padding: "32px" } }}>
         <Title
           level={2}
           style={{
