@@ -18,6 +18,7 @@ pydantic = "2.11.9"
 pydantic-settings = "2.7.0"
 python-jose = {extras = ["cryptography"], version = "^3.3.0"}
 passlib = {extras = ["bcrypt"], version = "^1.7.4"}
+bcrypt = "^4.0.0"
 python-multipart = "^0.0.9"
 pyyaml = "6.0.2"
 jsonpath-ng = "^1.7.0"
@@ -36,6 +37,8 @@ pytest-env = "^1.1.0"
 ruff = "^0.7.0"
 mypy = "^1.13.0"
 aiosqlite = "^0.22.1"
+types-python-jose = "^3.5.0.20260408"
+types-passlib = "^1.7.7.20260211"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
