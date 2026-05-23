@@ -24,36 +24,35 @@ export const router = createBrowserRouter([
       },
       {
         path: "projects",
-        element: <div>Projects Page (P2)</div>,
+        element: <div>项目管理页面 (P2)</div>,
       },
       {
         path: "dashboard",
-        element: <div>Dashboard Page (P2)</div>,
+        element: <div>仪表盘页面 (P2)</div>,
       },
-      // Namespace-prefixed case routes
       {
-        path: ":ns/cases",
+        path: "cases",
         lazy: async () => {
           const { default: CaseList } = await import("../pages/CaseList");
           return { Component: CaseList };
         },
       },
       {
-        path: ":ns/cases/new",
+        path: "cases/new",
         lazy: async () => {
           const { default: CaseEditor } = await import("../pages/CaseEditor");
           return { Component: CaseEditor };
         },
       },
       {
-        path: ":ns/cases/:id",
+        path: "cases/:id",
         lazy: async () => {
           const { default: CaseEditor } = await import("../pages/CaseEditor");
           return { Component: CaseEditor };
         },
       },
       {
-        path: ":ns/record",
+        path: "record",
         lazy: async () => {
           const { default: RecordPage } = await import("../pages/RecordPage");
           return { Component: RecordPage };

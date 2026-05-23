@@ -27,10 +27,10 @@ export default function Login() {
   const handleLogin = async (values: { username: string; password: string }) => {
     try {
       await login(values.username, values.password);
-      message.success("Login successful");
+      message.success("登录成功");
       navigate("/projects", { replace: true });
     } catch {
-      message.error("Login failed, please check your credentials");
+      message.error("登录失败，请检查用户名和密码");
     }
   };
 
@@ -41,17 +41,17 @@ export default function Login() {
   }) => {
     try {
       await register(values.username, values.email, values.password);
-      message.success("Registration successful");
+      message.success("注册成功");
       navigate("/projects", { replace: true });
     } catch {
-      message.error("Registration failed, please try again");
+      message.error("注册失败，请重试");
     }
   };
 
   const tabItems = [
     {
       key: "login",
-      label: "Login",
+      label: "登录",
       children: (
         <Form
           form={loginForm}
@@ -61,19 +61,19 @@ export default function Login() {
         >
           <Form.Item
             name="username"
-            rules={[{ required: true, message: "Please enter your username" }]}
+            rules={[{ required: true, message: "请输入用户名" }]}
           >
-            <Input prefix={<UserOutlined />} placeholder="Username" />
+            <Input prefix={<UserOutlined />} placeholder="用户名" />
           </Form.Item>
           <Form.Item
             name="password"
-            rules={[{ required: true, message: "Please enter your password" }]}
+            rules={[{ required: true, message: "请输入密码" }]}
           >
-            <Input.Password prefix={<LockOutlined />} placeholder="Password" />
+            <Input.Password prefix={<LockOutlined />} placeholder="密码" />
           </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={loading} block>
-              Login
+              登录
             </Button>
           </Form.Item>
         </Form>
@@ -81,7 +81,7 @@ export default function Login() {
     },
     {
       key: "register",
-      label: "Register",
+      label: "注册",
       children: (
         <Form
           form={registerForm}
@@ -91,28 +91,28 @@ export default function Login() {
         >
           <Form.Item
             name="username"
-            rules={[{ required: true, message: "Please enter a username" }]}
+            rules={[{ required: true, message: "请输入用户名" }]}
           >
-            <Input prefix={<UserOutlined />} placeholder="Username" />
+            <Input prefix={<UserOutlined />} placeholder="用户名" />
           </Form.Item>
           <Form.Item
             name="email"
             rules={[
-              { required: true, message: "Please enter your email" },
-              { type: "email", message: "Please enter a valid email" },
+              { required: true, message: "请输入邮箱" },
+              { type: "email", message: "请输入有效的邮箱地址" },
             ]}
           >
-            <Input prefix={<MailOutlined />} placeholder="Email" />
+            <Input prefix={<MailOutlined />} placeholder="邮箱" />
           </Form.Item>
           <Form.Item
             name="password"
-            rules={[{ required: true, min: 6, message: "Password must be at least 6 characters" }]}
+            rules={[{ required: true, min: 6, message: "密码至少6个字符" }]}
           >
-            <Input.Password prefix={<LockOutlined />} placeholder="Password" />
+            <Input.Password prefix={<LockOutlined />} placeholder="密码" />
           </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={loading} block>
-              Register
+              注册
             </Button>
           </Form.Item>
         </Form>
@@ -131,7 +131,7 @@ export default function Login() {
             color: "#1A1A2E",
           }}
         >
-          Unified Test Platform
+          统一测试平台
         </Title>
         <Tabs
           activeKey={activeTab}
