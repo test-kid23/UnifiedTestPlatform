@@ -1,7 +1,6 @@
 import { Layout, Menu, Typography } from "antd";
 import {
   ProjectOutlined,
-  DashboardOutlined,
   ExperimentOutlined,
   VideoCameraOutlined,
 } from "@ant-design/icons";
@@ -21,11 +20,16 @@ export default function AppLayout() {
     navigate("/login");
   };
 
+  // Extract namespace (project ID) from URL: /:ns/...
+  const namespace = location.pathname.match(/^\/(\d+)\//)?.[1] || null;
+
   const getSelectedKey = (): string => {
     const path = location.pathname;
-    if (path.startsWith("/cases")) return "/cases";
-    if (path.startsWith("/record")) return "/record";
-    if (path === "/dashboard") return "/dashboard";
+    if (namespace) {
+      if (path.includes("/cases")) return "/cases";
+      if (path.includes("/record")) return "/record";
+    }
+    if (path === "/projects" || path === "/") return "/projects";
     return "/projects";
   };
 
@@ -34,11 +38,6 @@ export default function AppLayout() {
       key: "/projects",
       icon: <ProjectOutlined />,
       label: "项目",
-    },
-    {
-      key: "/dashboard",
-      icon: <DashboardOutlined />,
-      label: "仪表盘",
     },
     {
       key: "/cases",
@@ -51,6 +50,15 @@ export default function AppLayout() {
       label: "录制",
     },
   ];
+
+  const handleMenuClick = (key: string) => {
+    if (key === "/projects") {
+      navigate("/projects");
+    } else if (namespace) {
+      navigate(`/${namespace}${key}`);
+    }
+    // If no namespace selected, do nothing — user needs to select a project first
+  };
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -82,7 +90,7 @@ export default function AppLayout() {
           mode="inline"
           selectedKeys={[getSelectedKey()]}
           items={menuItems}
-          onClick={({ key }) => navigate(key)}
+          onClick={({ key }) => handleMenuClick(key)}
         />
       </Sider>
       <Layout style={{ marginLeft: 200 }}>
@@ -96,7 +104,14 @@ export default function AppLayout() {
             borderBottom: "1px solid #f0f0f0",
           }}
         >
-          <Text style={{ marginRight: 16 }}>欢迎, {user?.username}</Text>
+          <Text style={{ marginRight: 16 }}>
+            欢迎, {user?.username}
+            {namespace && (
+              <Text type="secondary" style={{ marginLeft: 8 }}>
+                | 当前项目: #{namespace}
+              </Text>
+            )}
+          </Text>
           <Link to="/login" onClick={handleLogout}>
             退出登录
           </Link>
