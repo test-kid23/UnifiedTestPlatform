@@ -28,6 +28,7 @@ cryptography = "^44.0.0"
 click = "^8.1.0"
 typer = "^0.15.0"
 pymysql = "^1.2.0"
+playwright = "^1.59.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.0"
@@ -39,6 +40,7 @@ mypy = "^1.13.0"
 aiosqlite = "^0.22.1"
 types-python-jose = "^3.5.0.20260408"
 types-passlib = "^1.7.7.20260211"
+respx = "^0.23.1"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
