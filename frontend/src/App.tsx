@@ -1,17 +1,15 @@
-import { ConfigProvider } from "antd";
+import { ConfigProvider, App as AntApp } from "antd";
 import zhCN from "antd/locale/zh_CN";
-import { BrowserRouter } from "react-router-dom";
+import { RouterProvider } from "react-router-dom";
 import { themeConfig } from "./styles/theme";
+import { router } from "./router";
 
 function App() {
   return (
     <ConfigProvider theme={themeConfig} locale={zhCN}>
-      <BrowserRouter>
-        <div style={{ padding: 24 }}>
-          <h1>Unified Test Platform</h1>
-          <p>P0 MVP — Frontend Skeleton</p>
-        </div>
-      </BrowserRouter>
+      <AntApp>
+        <RouterProvider router={router} />
+      </AntApp>
     </ConfigProvider>
   );
 }
