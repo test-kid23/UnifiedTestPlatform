@@ -23,7 +23,10 @@ class UiExecutor:
 
     async def start_case(self) -> None:
         """Create an isolated BrowserContext and page for a new test case."""
-        self._context = await self._pool.create_context()
+        self._context = await self._pool.create_context(
+            viewport={"width": 1920, "height": 1080},
+            locale="zh-CN",
+        )
         self._page = await self._context.new_page()
 
     async def finish_case(self) -> None:
