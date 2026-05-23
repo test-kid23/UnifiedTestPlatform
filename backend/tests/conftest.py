@@ -1,13 +1,13 @@
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///./test.db"
 
 
 @pytest_asyncio.fixture
 async def async_engine():
-    from app.core.db import Base
+    from app.models.base import Base
     engine = create_async_engine(TEST_DATABASE_URL, echo=False)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -26,8 +26,8 @@ async def async_session(async_engine):
 
 @pytest_asyncio.fixture
 async def client(async_session):
-    from app.main import create_app
     from app.core.db import get_db
+    from app.main import create_app
     app = create_app()
 
     async def override_get_db():
