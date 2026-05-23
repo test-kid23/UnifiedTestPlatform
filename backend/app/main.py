@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -23,6 +23,13 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"code": exc.status_code, "data": None, "message": exc.detail},
+        )
+
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         import logging
@@ -31,6 +38,9 @@ def create_app() -> FastAPI:
             status_code=500,
             content={"code": 500, "data": None, "message": "Internal server error"},
         )
+
+    from app.api.auth import router as auth_router
+    app.include_router(auth_router)
 
     return app
 
