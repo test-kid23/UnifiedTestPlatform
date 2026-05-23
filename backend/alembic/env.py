@@ -2,6 +2,7 @@ import asyncio
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
+import app.models  # noqa: F401 — ensure all models loaded for autogenerate
 from alembic import context
 from app.core.config import get_settings
 from app.models.base import Base
