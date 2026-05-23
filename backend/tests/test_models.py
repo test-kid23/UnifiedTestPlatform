@@ -16,7 +16,7 @@ class SampleModel(Base, TimestampMixin):
 
 
 @pytest.mark.asyncio
-async def test_base_metadata_has_tables():
+async def test_base_metadata_has_tables() -> None:
     """Base.metadata should contain registered table definitions."""
     assert "test_sample" in Base.metadata.tables
     column_names = set(Base.metadata.tables["test_sample"].columns.keys())
@@ -24,7 +24,7 @@ async def test_base_metadata_has_tables():
 
 
 @pytest.mark.asyncio
-async def test_create_tables():
+async def test_create_tables() -> None:
     """Tables should be creatable in SQLite in-memory without errors."""
     engine = create_async_engine("sqlite+aiosqlite://", echo=False)
     async with engine.begin() as conn:
@@ -39,7 +39,7 @@ async def test_create_tables():
 
 
 @pytest.mark.asyncio
-async def test_insert_and_query():
+async def test_insert_and_query() -> None:
     """Should be able to insert a record and query it back."""
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -64,7 +64,7 @@ async def test_insert_and_query():
 
 
 @pytest.mark.asyncio
-async def test_timestamp_mixin_auto_timestamps():
+async def test_timestamp_mixin_auto_timestamps() -> None:
     """created_at and updated_at should be set automatically."""
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -89,7 +89,7 @@ async def test_timestamp_mixin_auto_timestamps():
 
 
 @pytest.mark.asyncio
-async def test_timestamp_mixin_on_update():
+async def test_timestamp_mixin_on_update() -> None:
     """updated_at should change when the record is modified."""
     import asyncio
 

@@ -10,7 +10,7 @@ class LocalTestBase(DeclarativeBase):
 
 
 @pytest.mark.asyncio
-async def test_async_session_local_is_sessionmaker():
+async def test_async_session_local_is_sessionmaker() -> None:
     """AsyncSessionLocal should be an async_sessionmaker."""
     from app.core.db import AsyncSessionLocal
     assert callable(AsyncSessionLocal)
@@ -18,7 +18,7 @@ async def test_async_session_local_is_sessionmaker():
 
 
 @pytest.mark.asyncio
-async def test_get_db_yields_session_and_commits():
+async def test_get_db_yields_session_and_commits() -> None:
     """get_db should yield an AsyncSession and commit on success."""
     from app.core.db import get_db
 
@@ -39,7 +39,7 @@ async def test_get_db_yields_session_and_commits():
 
 
 @pytest.mark.asyncio
-async def test_get_db_rolls_back_on_exception():
+async def test_get_db_rolls_back_on_exception() -> None:
     """get_db should roll back when an exception occurs inside the context."""
     from app.core.db import get_db
 
@@ -60,7 +60,7 @@ async def test_get_db_rolls_back_on_exception():
 
 
 @pytest.mark.asyncio
-async def test_base_is_importable_from_db():
+async def test_base_is_importable_from_db() -> None:
     """Base should be re-exported from app.core.db for convenience."""
     from app.core.db import Base
     from app.models.base import Base as ModelsBase

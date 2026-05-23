@@ -5,6 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.core.config import get_settings
 from app.models.base import Base  # noqa: F401  # re-exported for convenience
 
+__all__ = ["engine", "AsyncSessionLocal", "get_db", "Base"]
+
 settings = get_settings()
 
 engine = create_async_engine(
