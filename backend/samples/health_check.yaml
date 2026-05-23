@@ -1,0 +1,7 @@
+name: "健康检查"
+type: api
+request:
+  method: GET
+  url: https://httpbin.org/get
+validators:
+  - eq: [status_code, 200]

@@ -19,6 +19,19 @@ class RequestDef:
 class ValidatorDef:
     rule: dict[str, object]
 
+    @property
+    def type(self) -> str:
+        """Extract the validator type (the key of the rule dict)."""
+        return str(next(iter(self.rule.keys())))
+
+    @property
+    def args(self) -> list[object]:
+        """Extract the validator args (the value of the rule dict), always as a list."""
+        v = next(iter(self.rule.values()))
+        if isinstance(v, list):
+            return v
+        return [v]
+
 
 @dataclass
 class CaseDef:
