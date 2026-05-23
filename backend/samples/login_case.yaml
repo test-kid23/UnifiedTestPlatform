@@ -1,0 +1,16 @@
+name: 用户登录
+type: api
+request:
+  method: POST
+  url: https://example.com/api/login
+  headers:
+    Content-Type: application/json
+  json:
+    username: admin
+    password: "123456"
+extract:
+  - name: token
+    jsonpath: $.data.token
+validators:
+  - eq: [status_code, 200]
+  - jsonpath_eq: [$.code, 0]

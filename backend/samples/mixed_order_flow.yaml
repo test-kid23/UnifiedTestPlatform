@@ -1,0 +1,19 @@
+name: 下单全流程
+type: mixed
+steps:
+  - type: api
+    request:
+      method: POST
+      url: https://example.com/api/orders
+      json:
+        product_id: 123
+    extract:
+      - name: order_id
+        jsonpath: $.data.order_id
+  - type: ui
+    action: navigate
+    url: /orders/${order_id}
+  - type: ui
+    action: assert_text
+    selector: ".status"
+    expected: "已支付"

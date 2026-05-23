@@ -13,6 +13,61 @@ if TYPE_CHECKING:
     from app.executor.common.engine import ExecutionEvent
 
 
+# Response keys that can be referenced in validator arguments
+_RESPONSE_REF_KEYS = frozenset({
+    "status_code", "body", "headers", "elapsed_ms",
+    "request_method", "request_url",
+})
+
+
+def _resolve_validator_arg(arg: object, response: dict[str, Any]) -> object:
+    """Resolve a validator argument against response context.
+
+    String arguments matching response keys (status_code, body, etc.)
+    are replaced with their actual value from the response dict.
+    """
+    if isinstance(arg, str) and arg in _RESPONSE_REF_KEYS:
+        return response[arg]
+    return arg
+
+
+def _run_validators(
+    response: dict[str, Any], rules: list[dict[str, object]]
+) -> None:
+    """Execute validator rules against an HTTP response.
+
+    Each rule is a dict like {"eq": ["status_code", 200]}.
+    String args matching response keys are resolved automatically.
+    Raises AssertionError with all failure messages if any validator fails.
+    """
+    from app.executor.common.validators import run_validator  # noqa: PLC0415
+
+    failures: list[str] = []
+    for rule_dict in rules:
+        rule_type = str(next(iter(rule_dict.keys())))
+        raw_args = rule_dict[rule_type]
+        if not isinstance(raw_args, list):
+            raw_args = [raw_args]
+
+        # For jsonpath_eq, the first arg (data to query) is implicitly the response body
+        if rule_type == "jsonpath_eq":
+            resolved_args: list[object] = [response.get("body")]
+            resolved_args.extend(
+                _resolve_validator_arg(a, response) for a in raw_args
+            )
+        else:
+            resolved_args = [
+                _resolve_validator_arg(a, response) for a in raw_args
+            ]
+
+        result = run_validator(rule_type, *resolved_args)
+        if not result.passed:
+            failures.append(result.message)
+
+    if failures:
+        raise AssertionError("Validation failed: " + "; ".join(failures))
+
+
 class StepRunner:
     """Execute mixed scenario steps (api + ui) sequentially, sharing ExecutionContext.
 
@@ -94,6 +149,11 @@ class StepRunner:
                 extracted = ResponseExtractor.extract(response, extract_rules)
                 for name, value in extracted.items():
                     self.context.set_step(name, value)
+
+            # Run validators against the response
+            validator_rules = step.get("validators", [])
+            if validator_rules:
+                _run_validators(response, validator_rules)
 
             yield step_completed_cls(
                 execution_id=0,
