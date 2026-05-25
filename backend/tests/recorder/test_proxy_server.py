@@ -10,10 +10,10 @@ class TestRecorderBrowserInit:
 
     def test_initial_state_has_expected_attributes(self) -> None:
         browser = RecorderBrowser()
-        assert browser.playwright is None
-        assert browser.browser is None
-        assert browser.context is None
-        assert browser.page is None
+        assert browser._pw is None
+        assert browser._browser is None
+        assert browser._context is None
+        assert browser._page is None
         assert browser._ws_manager is None
         assert browser._steps == []
 
@@ -74,8 +74,7 @@ class TestRecordingJS:
 class TestRecorderBrowserOnAction:
     """Test the _on_action callback parsing logic."""
 
-    @pytest.mark.asyncio
-    async def test_on_action_parses_click_event(self) -> None:
+    def test_on_action_parses_click_event(self) -> None:
         import json
 
         browser = RecorderBrowser()
@@ -85,14 +84,13 @@ class TestRecorderBrowserOnAction:
             "value": "",
             "url": "https://example.com/page",
         })
-        await browser._on_action(event_json)
+        browser._on_action_sync(event_json)
         assert len(browser._steps) == 1
         assert browser._steps[0]["action"] == "click"
         assert browser._steps[0]["selector"] == "#myButton"
         assert browser._steps[0]["value"] == ""
 
-    @pytest.mark.asyncio
-    async def test_on_action_parses_select_option_event(self) -> None:
+    def test_on_action_parses_select_option_event(self) -> None:
         import json
 
         browser = RecorderBrowser()
@@ -102,29 +100,27 @@ class TestRecorderBrowserOnAction:
             "value": "CN",
             "url": "https://example.com/form",
         })
-        await browser._on_action(event_json)
+        browser._on_action_sync(event_json)
         assert len(browser._steps) == 1
         assert browser._steps[0]["action"] == "select_option"
         assert browser._steps[0]["selector"] == "#country"
         assert browser._steps[0]["value"] == "CN"
 
-    @pytest.mark.asyncio
-    async def test_on_action_appends_multiple_steps(self) -> None:
+    def test_on_action_appends_multiple_steps(self) -> None:
         import json
 
         browser = RecorderBrowser()
-        await browser._on_action(json.dumps({
+        browser._on_action_sync(json.dumps({
             "action": "click", "selector": "#a", "value": "", "url": "https://x.com"
         }))
-        await browser._on_action(json.dumps({
+        browser._on_action_sync(json.dumps({
             "action": "fill", "selector": "#b", "value": "hello", "url": "https://x.com"
         }))
         assert len(browser._steps) == 2
         assert browser._steps[0]["action"] == "click"
         assert browser._steps[1]["action"] == "fill"
 
-    @pytest.mark.asyncio
-    async def test_on_action_defaults_action_to_click_when_missing(self) -> None:
+    def test_on_action_defaults_action_to_click_when_missing(self) -> None:
         import json
 
         browser = RecorderBrowser()
@@ -132,7 +128,7 @@ class TestRecorderBrowserOnAction:
             "selector": "#btn",
             "value": "",
         })
-        await browser._on_action(event_json)
+        browser._on_action_sync(event_json)
         assert browser._steps[0]["action"] == "click"
 
 

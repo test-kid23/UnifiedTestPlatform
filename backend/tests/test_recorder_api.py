@@ -145,10 +145,10 @@ class TestRecorderBrowserInit:
 
     def test_browser_has_expected_properties(self) -> None:
         browser = RecorderBrowser()
-        assert hasattr(browser, "playwright")
-        assert hasattr(browser, "browser")
-        assert hasattr(browser, "context")
-        assert hasattr(browser, "page")
+        assert hasattr(browser, "_pw")
+        assert hasattr(browser, "_browser")
+        assert hasattr(browser, "_context")
+        assert hasattr(browser, "_page")
         assert callable(browser.start)
         assert callable(browser.stop)
         assert callable(browser.get_steps)

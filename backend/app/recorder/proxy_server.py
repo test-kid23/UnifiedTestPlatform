@@ -3,14 +3,19 @@
 Launches a visible Chromium browser, injects recording JS into every page,
 and streams captured user actions to the WebSocket manager for real-time
 display in the frontend.
+
+Uses Playwright's sync API inside a background thread to avoid Windows
+asyncio subprocess issues with SelectorEventLoop.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from typing import TYPE_CHECKING, Any
 
-from playwright.async_api import async_playwright
+from playwright.sync_api import sync_playwright
 
 if TYPE_CHECKING:
     from app.recorder.ws_manager import WebSocketManager
@@ -66,114 +71,132 @@ document.addEventListener('submit', function(e) {
 class RecorderBrowser:
     """Manage a Playwright Chromium browser for recording user actions.
 
-    Launches a visible browser, injects recording JavaScript into every
-    page, and streams captured interaction events via WebSocket.
+    Launches a visible browser (sync API in background thread), injects
+    recording JavaScript, and captures interaction events.
     """
 
     def __init__(self) -> None:
-        self.playwright: Any = None
-        self.browser: Any = None
-        self.context: Any = None
-        self.page: Any = None
+        self._pw: Any = None
+        self._browser: Any = None
+        self._context: Any = None
+        self._page: Any = None
         self._ws_manager: WebSocketManager | None = None
         self._steps: list[dict[str, Any]] = []
+        self._thread: threading.Thread | None = None
+        self._ready: threading.Event = threading.Event()
+        self._stop_requested: threading.Event = threading.Event()
+        self._main_loop: asyncio.AbstractEventLoop | None = None
 
     async def start(self, url: str, ws_manager: WebSocketManager) -> None:
-        """Launch Playwright browser, navigate to *url*, and begin recording.
-
-        Args:
-            url: The target website URL to open in the browser.
-            ws_manager: WebSocket manager for broadcasting captured steps.
-        """
+        """Launch Playwright browser in a background thread and begin recording."""
         self._ws_manager = ws_manager
         self._steps = []
+        self._ready.clear()
+        self._stop_requested.clear()
+        self._main_loop = asyncio.get_event_loop()  # capture FastAPI's loop
 
-        self.playwright = await async_playwright().start()
-        self.browser = await self.playwright.chromium.launch(
-            headless=False,
-            args=["--start-maximized"],
+        self._thread = threading.Thread(
+            target=self._run_browser,
+            args=(url,),
+            daemon=True,
         )
-        self.context = await self.browser.new_context(
-            viewport={"width": 1920, "height": 1080},
-            locale="zh-CN",
-        )
-        self.page = await self.context.new_page()
+        self._thread.start()
 
-        # Expose a Python callback that the injected JS can call
-        await self.page.expose_function("utpRecordAction", self._on_action)
+        # Wait for browser to be ready (max 30s)
+        await asyncio.get_event_loop().run_in_executor(None, self._ready.wait, 30)
 
-        # Inject recording JS before every page load
-        await self.page.add_init_script(RECORDING_JS)
+    def _run_browser(self, url: str) -> None:
+        """Run Playwright sync API in a background thread."""
+        try:
+            self._pw = sync_playwright().start()
+            self._browser = self._pw.chromium.launch(
+                headless=False,
+                args=["--start-maximized"],
+            )
+            self._context = self._browser.new_context(
+                viewport={"width": 1920, "height": 1080},
+                locale="zh-CN",
+            )
+            self._page = self._context.new_page()
 
-        await self.page.goto(url, wait_until="domcontentloaded")
+            # Expose Python callback for injected JS
+            self._page.expose_function("utpRecordAction", self._on_action_sync)
 
-        # Capture subsequent navigations (skip the initial one)
-        self.page.on(
-            "framenavigated",
-            lambda frame: self._on_navigate(frame) if frame == self.page else None,
-        )
+            # Inject recording JS
+            self._page.add_init_script(RECORDING_JS)
 
-    async def _on_action(self, json_str: str) -> None:
-        """Called by injected JS when the user interacts with the page.
+            self._page.goto(url, wait_until="domcontentloaded")
 
-        Parses the JSON event, appends it to the internal step list, and
-        broadcasts it to connected WebSocket clients.
-        """
+            # Capture navigations
+            def _on_frame_navigated(frame: Any) -> None:
+                if frame == self._page:
+                    self._on_navigate_sync(frame)
+
+            self._page.on("framenavigated", _on_frame_navigated)
+
+            self._ready.set()
+
+            # Keep the thread alive until stop is requested
+            while not self._stop_requested.is_set():
+                self._stop_requested.wait(0.5)
+
+        except Exception:
+            self._ready.set()  # Don't hang the main thread on error
+            raise
+
+    def _broadcast(self, data: dict[str, Any]) -> None:
+        """Thread-safe broadcast to WebSocket clients via the main event loop."""
+        if self._ws_manager and self._main_loop:
+            asyncio.run_coroutine_threadsafe(
+                self._ws_manager.broadcast("step_recorded", data),
+                self._main_loop,
+            )
+
+    def _on_action_sync(self, json_str: str) -> None:
+        """Called by injected JS (runs in Playwright's thread)."""
         event: dict[str, Any] = json.loads(json_str)
         action = event.get("action", "click")
         selector: str = event.get("selector", "")
         value: str = event.get("value", "")
 
         self._steps.append({"action": action, "selector": selector, "value": value})
+        self._broadcast({
+            "action": action,
+            "selector": selector,
+            "value": value,
+            "index": len(self._steps),
+        })
 
-        if self._ws_manager:
-            await self._ws_manager.broadcast(
-                "step_recorded",
-                {
-                    "action": action,
-                    "selector": selector,
-                    "value": value,
-                    "index": len(self._steps),
-                },
-            )
-
-    async def _on_navigate(self, page: Any) -> None:
-        """Capture page navigations that occur after user interaction.
-
-        The initial navigation triggered by ``start()`` is skipped because
-        ``_steps`` is empty at that point.
-        """
+    def _on_navigate_sync(self, page: Any) -> None:
+        """Capture page navigations that occur after user interaction."""
         url: str = page.url
         if len(self._steps) == 0:
-            return  # skip initial page load
+            return
 
         self._steps.append({"action": "navigate", "selector": url, "value": ""})
-        if self._ws_manager:
-            await self._ws_manager.broadcast(
-                "step_recorded",
-                {
-                    "action": "navigate",
-                    "selector": url,
-                    "value": "",
-                    "index": len(self._steps),
-                },
-            )
+        self._broadcast({
+            "action": "navigate",
+            "selector": url,
+            "value": "",
+            "index": len(self._steps),
+        })
 
     async def stop(self) -> list[dict[str, Any]]:
         """Close the browser and return all captured steps."""
-        if self.browser:
-            await self.browser.close()
-        if self.playwright:
-            await self.playwright.stop()
+        self._stop_requested.set()
+        if self._browser:
+            self._browser.close()  # sync, OK to call from any thread
+        if self._pw:
+            self._pw.stop()
         return list(self._steps)
 
     def stop_sync(self) -> list[dict[str, Any]]:
-        """Synchronous no-op stop for testing when browser was never launched."""
+        """Synchronous stop for testing when browser was never launched."""
         self._steps.clear()
         return []
 
     async def get_steps(self) -> list[dict[str, Any]]:
-        """Return captured steps so far (async, for API use)."""
+        """Return captured steps so far."""
         return list(self._steps)
 
     def get_steps_sync(self) -> list[dict[str, Any]]:

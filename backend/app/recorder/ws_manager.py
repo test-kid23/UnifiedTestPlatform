@@ -6,6 +6,7 @@ during a recording session.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -19,6 +20,12 @@ class WebSocketManager:
         self.connections: set[WebSocket] = set()
         self.is_recording: bool = False
         self.proxy_port: int = 8888
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def _get_loop(self) -> asyncio.AbstractEventLoop:
+        if self._loop is None:
+            self._loop = asyncio.get_event_loop()
+        return self._loop
 
     @property
     def active_connections(self) -> int:
