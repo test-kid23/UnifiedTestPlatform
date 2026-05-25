@@ -1,4 +1,4 @@
-import { Layout, Menu, Typography } from "antd";
+import { Layout, Menu, Typography, App } from "antd";
 import {
   ProjectOutlined,
   ExperimentOutlined,
@@ -14,6 +14,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuthStore();
+  const { message } = App.useApp();
 
   const handleLogout = () => {
     logout();
@@ -29,7 +30,6 @@ export default function AppLayout() {
       if (path.includes("/cases")) return "/cases";
       if (path.includes("/record")) return "/record";
     }
-    if (path === "/projects" || path === "/") return "/projects";
     return "/projects";
   };
 
@@ -56,8 +56,10 @@ export default function AppLayout() {
       navigate("/projects");
     } else if (namespace) {
       navigate(`/${namespace}${key}`);
+    } else {
+      message.info("请先从项目列表中选择一个项目");
+      navigate("/projects");
     }
-    // If no namespace selected, do nothing — user needs to select a project first
   };
 
   return (
