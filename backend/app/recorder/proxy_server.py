@@ -11,8 +11,10 @@ asyncio subprocess issues with SelectorEventLoop.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import threading
+import traceback
 from typing import TYPE_CHECKING, Any
 
 from playwright.sync_api import sync_playwright
@@ -41,10 +43,11 @@ document.addEventListener('click', function(e) {
     var sel = el.tagName.toLowerCase();
     if (el.id) sel = '#' + el.id;
     else if (el.className && typeof el.className === 'string') {
-        sel = el.tagName.toLowerCase() + '.' + el.className.split(' ')[0];
+        sel = el.tagName.toLowerCase() + '.' + el.className.split(' ')[0].trim();
     } else if (el.getAttribute('data-testid')) {
         sel = '[data-testid="' + el.getAttribute('data-testid') + '"]';
     }
+    if (!sel || sel === 'undefined') sel = el.tagName.toLowerCase();
     _utpSend('click', sel, null);
 }, true);
 
@@ -62,8 +65,22 @@ document.addEventListener('change', function(e) {
     }
 }, true);
 
+// Also capture input events for real-time typing detection
+document.addEventListener('input', function(e) {
+    var el = e.target;
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+        var sel = el.tagName.toLowerCase();
+        if (el.id) sel = '#' + el.id;
+        else if (el.name) sel = '[name="' + el.name + '"]';
+        _utpSend('fill', sel, el.value);
+    }
+}, true);
+
 document.addEventListener('submit', function(e) {
-    _utpSend('submit', e.target.tagName.toLowerCase(), null);
+    var el = e.target;
+    var sel = el.tagName.toLowerCase();
+    if (el.id) sel = '#' + el.id;
+    _utpSend('submit', sel, null);
 }, true);
 """
 
@@ -83,17 +100,19 @@ class RecorderBrowser:
         self._ws_manager: WebSocketManager | None = None
         self._steps: list[dict[str, Any]] = []
         self._thread: threading.Thread | None = None
-        self._ready: threading.Event = threading.Event()
-        self._stop_requested: threading.Event = threading.Event()
+        self._ready_event: threading.Event = threading.Event()
+        self._stop_event: threading.Event = threading.Event()
         self._main_loop: asyncio.AbstractEventLoop | None = None
+        self._error: Exception | None = None
 
     async def start(self, url: str, ws_manager: WebSocketManager) -> None:
         """Launch Playwright browser in a background thread and begin recording."""
         self._ws_manager = ws_manager
         self._steps = []
-        self._ready.clear()
-        self._stop_requested.clear()
-        self._main_loop = asyncio.get_event_loop()  # capture FastAPI's loop
+        self._error = None
+        self._ready_event.clear()
+        self._stop_event.clear()
+        self._main_loop = asyncio.get_event_loop()
 
         self._thread = threading.Thread(
             target=self._run_browser,
@@ -102,8 +121,11 @@ class RecorderBrowser:
         )
         self._thread.start()
 
-        # Wait for browser to be ready (max 30s)
-        await asyncio.get_event_loop().run_in_executor(None, self._ready.wait, 30)
+        loop = asyncio.get_event_loop()
+        await loop.run_in_executor(None, self._ready_event.wait, 30)
+
+        if self._error:
+            raise self._error
 
     def _run_browser(self, url: str) -> None:
         """Run Playwright sync API in a background thread."""
@@ -119,13 +141,14 @@ class RecorderBrowser:
             )
             self._page = self._context.new_page()
 
-            # Expose Python callback for injected JS
+            # Expose callback FIRST, before navigation
             self._page.expose_function("utpRecordAction", self._on_action_sync)
 
-            # Inject recording JS
-            self._page.add_init_script(RECORDING_JS)
-
+            # Navigate to target
             self._page.goto(url, wait_until="domcontentloaded")
+
+            # Inject recording JS AFTER page loads (ensures listeners attach correctly)
+            self._page.evaluate(RECORDING_JS)
 
             # Capture navigations
             def _on_frame_navigated(frame: Any) -> None:
@@ -134,15 +157,28 @@ class RecorderBrowser:
 
             self._page.on("framenavigated", _on_frame_navigated)
 
-            self._ready.set()
+            self._ready_event.set()
 
-            # Keep the thread alive until stop is requested
-            while not self._stop_requested.is_set():
-                self._stop_requested.wait(0.5)
+            # Keep thread alive until stop is requested
+            while not self._stop_event.is_set():
+                self._stop_event.wait(0.5)
 
-        except Exception:
-            self._ready.set()  # Don't hang the main thread on error
-            raise
+            # Clean up in the SAME thread that created these objects
+            self._page = None
+            if self._context:
+                self._context.close()
+                self._context = None
+            if self._browser:
+                self._browser.close()
+                self._browser = None
+            if self._pw:
+                self._pw.stop()
+                self._pw = None
+
+        except Exception as exc:
+            traceback.print_exc()
+            self._error = exc
+            self._ready_event.set()
 
     def _broadcast(self, data: dict[str, Any]) -> None:
         """Thread-safe broadcast to WebSocket clients via the main event loop."""
@@ -153,7 +189,7 @@ class RecorderBrowser:
             )
 
     def _on_action_sync(self, json_str: str) -> None:
-        """Called by injected JS (runs in Playwright's thread)."""
+        """Called by injected JS when user interacts with the page."""
         event: dict[str, Any] = json.loads(json_str)
         action = event.get("action", "click")
         selector: str = event.get("selector", "")
@@ -168,7 +204,7 @@ class RecorderBrowser:
         })
 
     def _on_navigate_sync(self, page: Any) -> None:
-        """Capture page navigations that occur after user interaction."""
+        """Capture page navigations after user interaction, re-inject JS."""
         url: str = page.url
         if len(self._steps) == 0:
             return
@@ -180,14 +216,16 @@ class RecorderBrowser:
             "value": "",
             "index": len(self._steps),
         })
+        # Re-inject JS after navigation so listeners stay active
+        with contextlib.suppress(Exception):
+            page.evaluate(RECORDING_JS)
 
     async def stop(self) -> list[dict[str, Any]]:
-        """Close the browser and return all captured steps."""
-        self._stop_requested.set()
-        if self._browser:
-            self._browser.close()  # sync, OK to call from any thread
-        if self._pw:
-            self._pw.stop()
+        """Signal background thread to stop, wait for cleanup, return captured steps."""
+        self._stop_event.set()
+        if self._thread and self._thread.is_alive():
+            loop = asyncio.get_event_loop()
+            await loop.run_in_executor(None, self._thread.join, 10)
         return list(self._steps)
 
     def stop_sync(self) -> list[dict[str, Any]]:
