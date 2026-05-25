@@ -10,9 +10,10 @@ dist/
 node_modules/
 dist/
 
-# IDE
+# IDE (share project settings, ignore personal)
 .idea/
-.vscode/
+.vscode/*.code-snippets
+.vscode/keybindings.json
 *.swp
 
 # Env

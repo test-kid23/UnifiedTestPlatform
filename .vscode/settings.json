@@ -1,0 +1,60 @@
+{
+  // Python - Ruff (linter + formatter)
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+      "source.fixAll.ruff": "explicit",
+      "source.organizeImports.ruff": "explicit"
+    }
+  },
+  "ruff.enable": true,
+  "ruff.lint.run": "onSave",
+  "ruff.organizeImports": true,
+  "ruff.format.args": ["--line-length", "100"],
+
+  // Python - Mypy (type checker)
+  "mypy-type-checker.args": ["--strict"],
+  "mypy-type-checker.importStrategy": "fromEnvironment",
+
+  // SonarQube (code quality + security)
+  "sonarlint.ls.javaHome": "",
+  "sonarlint.output.showAnalyzerLogs": false,
+  "sonarlint.output.showVerboseLogs": false,
+  "sonarlint.rules": {
+    // Python rules enabled
+    "python:S3776": { "level": "on" },   // Cognitive Complexity
+    "python:S107": { "level": "on" },     // Too many parameters
+    "python:S1542": { "level": "on" },    // Function name convention
+    "python:S1192": { "level": "on" },    // String literals duplication
+    "python:S125": { "level": "on" },     // Commented out code
+    "python:S1313": { "level": "on" },    // Hardcoded IP address
+    "python:S2068": { "level": "on" },    // Hardcoded credentials
+    "python:S5443": { "level": "on" },    // Insecure temporary file
+    "python:S2077": { "level": "on" }     // SQL injection
+  },
+
+  // Editor
+  "editor.rulers": [100],
+  "editor.renderWhitespace": "boundary",
+  "editor.bracketPairColorization.enabled": true,
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.mypy_cache": true,
+    "**/*.pyc": true
+  },
+
+  // TypeScript/React
+  "[typescript]": {
+    "editor.defaultFormatter": "vscode.typescript-language-features",
+    "editor.formatOnSave": true
+  },
+  "[typescriptreact]": {
+    "editor.defaultFormatter": "vscode.typescript-language-features",
+    "editor.formatOnSave": true
+  },
+
+  // Terminal
+  "terminal.integrated.defaultProfile.windows": "Git Bash"
+}

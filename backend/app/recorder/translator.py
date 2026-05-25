@@ -7,13 +7,13 @@ the recording proxy, mapping them to the UTP YAML step schema.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, ClassVar
 
 
 class ActionTranslator:
     """Convert Playwright Python code lines into YAML step dicts."""
 
-    ACTION_MAP: dict[str, str] = {
+    ACTION_MAP: ClassVar[dict[str, str]] = {
         "page.goto": "navigate",
         "page.click": "click",
         "page.fill": "fill",
@@ -33,6 +33,8 @@ class ActionTranslator:
         r"""("[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*')""",
         re.VERBOSE,
     )
+
+    _MIN_ARGS_FOR_VALUE = 2
 
     def translate_line(self, python_line: str) -> dict[str, Any] | None:
         """Parse a single Playwright Python line into a step dict.
@@ -54,7 +56,7 @@ class ActionTranslator:
         action = self.ACTION_MAP[method]
 
         selector = parsed[0] if len(parsed) >= 1 else None
-        value = parsed[1] if len(parsed) >= 2 else None
+        value = parsed[1] if len(parsed) >= self._MIN_ARGS_FOR_VALUE else None
 
         return {
             "action": action,

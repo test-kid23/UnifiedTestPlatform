@@ -52,7 +52,62 @@ target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "N", "W", "UP", "B", "C4"]
+select = [
+    "E", "F", "I",    # pycodestyle + pyflakes + isort
+    "N",               # pep8-naming
+    "W",               # pycodestyle warnings
+    "UP",              # pyupgrade (modern Python syntax)
+    "B",               # flake8-bugbear (common bugs)
+    "C4",              # flake8-comprehensions
+    "SIM",             # flake8-simplify (simplify code)
+    "TCH",             # flake8-type-checking (TYPE_CHECKING blocks)
+    "PTH",             # flake8-use-pathlib
+    "RUF",             # Ruff-specific rules
+    "S",               # flake8-bandit (security)
+    "C90",             # mccabe (cognitive complexity)
+    "PERF",            # Perflint (performance)
+    "PL",              # Pylint rules
+    "TRY",             # tryceratops (exception handling)
+    "RSE",             # flake8-raise (raise statements)
+    "RET",             # flake8-return (return statements)
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+    "S101",           # allow assert in tests
+    "S104",           # allow weak passwords in tests
+    "S105",           # allow hardcoded passwords in test data
+    "S108",           # allow /tmp paths in tests
+    "S110",           # allow try/except/pass in tests
+    "PLR2004",        # allow magic numbers in tests
+    "SIM105",         # allow try/except/pass in tests
+]
+# Too many arguments is normal for FastAPI route handlers with Depends()
+"app/api/*.py" = [
+    "PLR0913",        # too many arguments in FastAPI routes
+]
+"app/services/*.py" = [
+    "PLR0913",        # service methods need params for filtering/pagination
+]
+# Chinese docstrings are intentional
+"**/*.py" = [
+    "RUF002",         # fullwidth punctuation in Chinese docstrings
+    "RUF003",         # fullwidth punctuation in Chinese comments
+    "TRY003",         # error messages are self-documenting in ValueError
+    "TCH001",         # app imports are runtime-needed, not type-only
+    "TCH002",         # third-party imports are runtime-needed
+    "TCH003",         # stdlib imports are runtime-needed
+]
+# Specific overrides
+"app/executor/common/loader.py" = [
+    "C901",           # load_case complexity is acceptable
+]
+"app/utils/crypto.py" = [
+    "PLW0603",        # global _fernet is intentional singleton pattern
+]
 
 [tool.mypy]
 python_version = "3.12"

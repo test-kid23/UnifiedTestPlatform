@@ -83,7 +83,7 @@ class AllureWriter:
             return None
         self._current_case["stop"] = int(datetime.now(UTC).timestamp() * 1000)
         filepath = self.results_dir / f"{self._case_uuid}-result.json"
-        with open(filepath, "w", encoding="utf-8") as f:
+        with filepath.open("w", encoding="utf-8") as f:
             json.dump(self._current_case, f, ensure_ascii=False, indent=2)
         self._current_case = None
         self._case_uuid = None

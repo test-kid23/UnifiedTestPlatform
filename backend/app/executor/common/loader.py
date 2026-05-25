@@ -79,15 +79,13 @@ def load_case(yaml_text: str) -> CaseDef:
             data=request_raw.get("data"),
         )
 
-    validators: list[ValidatorDef] = []
-    for v in raw.get("validators") or []:
-        if isinstance(v, dict):
-            validators.append(ValidatorDef(rule=v))
+    validators: list[ValidatorDef] = [
+        ValidatorDef(rule=v) for v in raw.get("validators") or [] if isinstance(v, dict)
+    ]
 
-    extract: list[dict[str, object]] = []
-    for entry in raw.get("extract") or []:
-        if isinstance(entry, dict):
-            extract.append(dict(entry))
+    extract: list[dict[str, object]] = [
+        dict(entry) for entry in raw.get("extract") or [] if isinstance(entry, dict)
+    ]
 
     steps: list[dict[str, object]] | None = None
     steps_raw = raw.get("steps")

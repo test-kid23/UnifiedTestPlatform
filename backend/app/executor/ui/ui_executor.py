@@ -61,5 +61,4 @@ class UiExecutor:
                 continue
             resolved_kwargs[key] = context.resolve_all(value)
 
-        result = await action(self._page, **resolved_kwargs)
-        return result  # type: ignore[no-any-return]
+        return await action(self._page, **resolved_kwargs)  # type: ignore[no-any-return]
