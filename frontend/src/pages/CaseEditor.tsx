@@ -183,6 +183,18 @@ export default function CaseEditor() {
   const [yamlContent, setYamlContent] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Sync YAML type field when dropdown changes
+  const handleTypeChange = useCallback((newType: string) => {
+    setType(newType);
+    setYamlContent((prev) => prev.replace(/^type:\s*\S+/m, `type: ${newType}`));
+  }, []);
+
+  // Sync YAML name field when input changes
+  const handleNameChange = useCallback((newName: string) => {
+    setName(newName);
+    setYamlContent((prev) => prev.replace(/^name:\s*.*/m, `name: ${newName}`));
+  }, []);
+
   // Fetch existing case data
   useEffect(() => {
     if (caseId && projectId) {
@@ -210,7 +222,13 @@ export default function CaseEditor() {
   // Even without currentCase (new mode), set a default yaml
   useEffect(() => {
     if (isNew && !yamlContent) {
-      setYamlContent(TEMPLATES[0].yaml);
+      const defaultYaml = TEMPLATES[0].yaml;
+      setYamlContent(defaultYaml);
+      // Parse default template to set initial form fields
+      const nameMatch = defaultYaml.match(/^name:\s*(.+)/m);
+      const typeMatch = defaultYaml.match(/^type:\s*(.+)/m);
+      if (nameMatch) setName(nameMatch[1].trim());
+      if (typeMatch) setType(typeMatch[1].trim());
     }
   }, [isNew]);
 
@@ -230,7 +248,7 @@ export default function CaseEditor() {
 
     setSaving(true);
     try {
-      const result = await saveCase(
+      await saveCase(
         projectId,
         {
           name: name.trim(),
@@ -241,10 +259,8 @@ export default function CaseEditor() {
         caseId
       );
       message.success("保存成功");
-      // If new case, navigate to edit page with the new ID
-      if (isNew && result?.id) {
-        navigate(`/${ns}/cases/${result.id}`, { replace: true });
-      }
+      // Navigate back to case list
+      navigate(`/${ns}/cases`);
     } catch (err: any) {
       const detail = err?.response?.data?.detail || err?.message || "未知错误";
       message.error(`保存失败: ${detail}`);
@@ -274,6 +290,11 @@ export default function CaseEditor() {
 
   const handleTemplateSelect = useCallback((yaml: string) => {
     setYamlContent(yaml);
+    // Also sync form fields from template
+    const nameMatch = yaml.match(/^name:\s*(.+)/m);
+    const typeMatch = yaml.match(/^type:\s*(.+)/m);
+    if (nameMatch) setName(nameMatch[1].trim());
+    if (typeMatch) setType(typeMatch[1].trim());
     message.success("模板已加载");
   }, [message]);
 
@@ -329,7 +350,7 @@ export default function CaseEditor() {
             <Input
               placeholder="用例名称"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => handleNameChange(e.target.value)}
               maxLength={255}
             />
           </div>
@@ -341,7 +362,7 @@ export default function CaseEditor() {
             </Text>
             <Select
               value={type}
-              onChange={setType}
+              onChange={handleTypeChange}
               style={{ width: "100%" }}
               options={TYPE_OPTIONS.map((opt) => ({
                 value: opt.value,
