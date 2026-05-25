@@ -223,26 +223,35 @@ export default function CaseEditor() {
       message.warning("请输入用例名称");
       return;
     }
+    if (!projectId) {
+      message.error("未找到项目ID，请从项目页面进入");
+      return;
+    }
 
     setSaving(true);
     try {
-      await saveCase(
+      const result = await saveCase(
         projectId,
         {
           name: name.trim(),
           type,
           yaml_content: yamlContent,
-          tags: tags.join(",") || null,
+          tags: tags.join(",") || undefined,
         },
         caseId
       );
       message.success("保存成功");
-    } catch {
-      message.error("保存失败");
+      // If new case, navigate to edit page with the new ID
+      if (isNew && result?.id) {
+        navigate(`/${ns}/cases/${result.id}`, { replace: true });
+      }
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail || err?.message || "未知错误";
+      message.error(`保存失败: ${detail}`);
     } finally {
       setSaving(false);
     }
-  }, [name, type, yamlContent, tags, projectId, caseId, saveCase, message]);
+  }, [name, type, yamlContent, tags, projectId, caseId, saveCase, message, isNew, ns, navigate]);
 
   const handleRun = useCallback(() => {
     message.info("执行功能将在后续版本实现");
