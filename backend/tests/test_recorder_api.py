@@ -1,9 +1,11 @@
 """Tests for recorder API endpoints — start / stop / status."""
 
+from unittest.mock import AsyncMock, patch
+
 import pytest
 from httpx import AsyncClient
 
-from app.recorder.proxy_server import RecordingProxy
+from app.recorder.proxy_server import RecorderBrowser
 from app.recorder.ws_manager import WebSocketManager
 
 
@@ -51,25 +53,30 @@ class TestRecorderAPI:
         assert data["data"]["is_recording"] is False
 
     @pytest.mark.asyncio
-    async def test_recorder_start_sets_recording_state(self, client: AsyncClient) -> None:
-        """POST /start begins a recording session."""
+    async def test_recorder_start_launches_browser(self, client: AsyncClient) -> None:
+        """POST /start begins a recording session and launches browser."""
         token = await _register_and_login(
             client, "recorder_start_user", "recorder_start@example.com"
         )
         project_id = await _create_project(client, token)
         headers = {"Authorization": f"Bearer {token}"}
 
-        payload = {"target_url": "https://example.com", "port": 8888}
-        response = await client.post(
-            f"/api/v1/projects/{project_id}/recorder/start",
-            json=payload,
-            headers=headers,
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert data["code"] == 0
-        assert "proxy_url" in data["data"]
-        assert "proxy_port" in data["data"]
+        # Mock the browser start to avoid launching a real browser in tests
+        with patch.object(RecorderBrowser, "start", new_callable=AsyncMock) as mock_start:
+            mock_start.return_value = None
+
+            payload = {"url": "https://example.com"}
+            response = await client.post(
+                f"/api/v1/projects/{project_id}/recorder/start",
+                json=payload,
+                headers=headers,
+            )
+            assert response.status_code == 200
+            data = response.json()
+            assert data["code"] == 0
+            assert "browser launched" in data["data"]["message"].lower()
+            assert data["data"]["target_url"] == "https://example.com"
+            mock_start.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_recorder_stop_returns_steps(self, client: AsyncClient) -> None:
@@ -80,21 +87,31 @@ class TestRecorderAPI:
         project_id = await _create_project(client, token)
         headers = {"Authorization": f"Bearer {token}"}
 
-        # Start first
-        await client.post(
-            f"/api/v1/projects/{project_id}/recorder/start",
-            json={"target_url": "https://example.com", "port": 8888},
-            headers=headers,
-        )
+        # Mock both start and stop
+        with patch.object(RecorderBrowser, "start", new_callable=AsyncMock) as mock_start, \
+             patch.object(RecorderBrowser, "stop", new_callable=AsyncMock) as mock_stop:
+            mock_start.return_value = None
+            mock_stop.return_value = [
+                {"action": "click", "selector": "#btn", "value": ""}
+            ]
 
-        response = await client.post(
-            f"/api/v1/projects/{project_id}/recorder/stop",
-            headers=headers,
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert data["code"] == 0
-        assert "steps" in data["data"]
+            # Start
+            await client.post(
+                f"/api/v1/projects/{project_id}/recorder/start",
+                json={"url": "https://example.com"},
+                headers=headers,
+            )
+
+            # Stop
+            response = await client.post(
+                f"/api/v1/projects/{project_id}/recorder/stop",
+                headers=headers,
+            )
+            assert response.status_code == 200
+            data = response.json()
+            assert data["code"] == 0
+            assert "steps" in data["data"]
+            mock_stop.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_recorder_requires_auth(self, client: AsyncClient) -> None:
@@ -105,7 +122,7 @@ class TestRecorderAPI:
 
         response = await client.post(
             "/api/v1/projects/1/recorder/start",
-            json={"target_url": "https://example.com"},
+            json={"url": "https://example.com"},
         )
         assert response.status_code == 401
 
@@ -123,12 +140,15 @@ class TestWebSocketManagerSingleton:
         assert callable(mgr.broadcast)
 
 
-class TestRecordingProxyInit:
-    """Test RecordingProxy initialization and state."""
+class TestRecorderBrowserInit:
+    """Test RecorderBrowser initialization and state."""
 
-    def test_proxy_has_expected_properties(self) -> None:
-        proxy = RecordingProxy()
-        assert hasattr(proxy, "active")
-        assert hasattr(proxy, "proxy_url")
-        assert hasattr(proxy, "start")
-        assert hasattr(proxy, "stop")
+    def test_browser_has_expected_properties(self) -> None:
+        browser = RecorderBrowser()
+        assert hasattr(browser, "playwright")
+        assert hasattr(browser, "browser")
+        assert hasattr(browser, "context")
+        assert hasattr(browser, "page")
+        assert callable(browser.start)
+        assert callable(browser.stop)
+        assert callable(browser.get_steps)

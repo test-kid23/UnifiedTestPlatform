@@ -39,7 +39,6 @@ export default function RecordPage() {
   const [isRecording, setIsRecording] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
   const [steps, setSteps] = useState<Step[]>([]);
-  const [proxyUrl, setProxyUrl] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const stepsRef = useRef<Step[]>([]);
@@ -101,15 +100,14 @@ export default function RecordPage() {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
-          body: JSON.stringify({ target_url: targetUrl, port: 8888 }),
+          body: JSON.stringify({ url: targetUrl }),
         }
       );
       const result = await response.json();
       if (result.code === 0) {
         setIsRecording(true);
-        setProxyUrl(result.data?.proxy_url || `http://localhost:8888`);
         setSteps([]);
-        message.success("录制已启动，请配置浏览器代理");
+        message.success("Playwright 浏览器已启动，请在浏览器中操作");
       } else {
         message.error(result.message || "启动录制失败");
       }
@@ -133,7 +131,6 @@ export default function RecordPage() {
       const result = await response.json();
       if (result.code === 0) {
         setIsRecording(false);
-        setProxyUrl(null);
         if (result.data?.steps) {
           setSteps(result.data.steps);
         }
@@ -150,7 +147,6 @@ export default function RecordPage() {
   const handleReset = useCallback(() => {
     setSteps([]);
     setTargetUrl("");
-    setProxyUrl(null);
     setIsRecording(false);
     disconnectWebSocket();
   }, [disconnectWebSocket]);
@@ -248,12 +244,10 @@ export default function RecordPage() {
                       <Tag color="green">已连接</Tag>
                     )}
                   </div>
-                  {proxyUrl && (
-                    <div>
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        代理地址: {proxyUrl}
-                      </Text>
-                    </div>
+                  {isRecording && (
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      Playwright 浏览器已启动，请在浏览器窗口中操作
+                    </Text>
                   )}
                 </Space>
               </div>

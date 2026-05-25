@@ -208,7 +208,7 @@ UnifiedTestPlatform/
 
 | 功能 | 状态 | 说明 |
 |------|------|------|
-| 代理拦截 (mitmproxy) | ✅ 已实现 | RecordingProxy 类 |
+| Playwright 原生录制 | ✅ 已实现 | RecorderBrowser 类 |
 | WebSocket 实时推送 | ✅ 已实现 | ws_manager.py |
 | Python → YAML 转换 | ✅ 已实现 | 9 个动作映射 |
 | 录制引导页 (RecordPage) | ✅ 已实现 | WebSocket 连接 + 步骤列表 |

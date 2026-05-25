@@ -1,108 +1,181 @@
-"""MITM proxy server for recording browser actions during test creation.
+"""Playwright native browser recorder.
 
-Injects recording JavaScript into HTML pages and streams captured actions
-to the WebSocket manager for real-time display.
+Launches a visible Chromium browser, injects recording JS into every page,
+and streams captured user actions to the WebSocket manager for real-time
+display in the frontend.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+from typing import TYPE_CHECKING, Any
+
+from playwright.async_api import async_playwright
 
 if TYPE_CHECKING:
     from app.recorder.ws_manager import WebSocketManager
 
-INJECTION_JS = """\
-<script>
-(function() {
-    if (window.__utp_recorder_installed__) return;
-    window.__utp_recorder_installed__ = true;
-    var steps = [];
-    var ws = new WebSocket('ws://localhost:8000/api/v1/recorder/ws');
-    ws.onopen = function() { console.log('[UTP Recorder] Connected'); };
-    ws.onerror = function(e) { console.error('[UTP Recorder] WS Error', e); };
+RECORDING_JS = """\
+window.__utp_steps = [];
 
-    function send(action, selector, value) {
-        var event = { action: action, selector: selector, value: value || null };
-        steps.push(event);
-        if (ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify(event));
-        }
-    }
-
-    function getSelector(el) {
-        if (el.id) return '#' + el.id;
-        var testId = el.getAttribute('data-testid');
-        if (testId) return '[data-testid="' + testId + '"]';
-        if (el.name) return '[name="' + el.name + '"]';
-        if (el.className && typeof el.className === 'string') {
-            var cls = el.className.trim().split(/\\s+/)[0];
-            if (cls) return el.tagName.toLowerCase() + '.' + cls;
-        }
-        var txt = (el.textContent || '').trim().substring(0, 30);
-        if (txt) return el.tagName.toLowerCase() + ':has-text("' + txt + '")';
-        return el.tagName.toLowerCase();
-    }
-
-    document.addEventListener('click', function(e) {
-        var sel = 'a,button,input[type=submit],input[type=button],[role=button]';
-        var el = e.target.closest(sel) || e.target;
-        send('page.click', getSelector(el), null);
-    }, true);
-
-    document.addEventListener('change', function(e) {
-        var el = e.target;
-        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-            send('page.fill', getSelector(el), el.value);
-        } else if (el.tagName === 'SELECT') {
-            send('page.select_option', getSelector(el), el.value);
-        }
-    }, true);
-
-    var origPushState = history.pushState;
-    history.pushState = function() {
-        origPushState.apply(this, arguments);
-        send('page.goto', window.location.href, null);
+function _utpSend(action, selector, value, url) {
+    var event = {
+        action: action,
+        selector: selector || '',
+        value: value || '',
+        url: url || window.location.href
     };
+    window.__utp_steps.push(event);
+    if (window.utpRecordAction) {
+        window.utpRecordAction(JSON.stringify(event));
+    }
+}
 
-    window.addEventListener('popstate', function() {
-        send('page.goto', window.location.href, null);
-    });
+document.addEventListener('click', function(e) {
+    var el = e.target;
+    var sel = el.tagName.toLowerCase();
+    if (el.id) sel = '#' + el.id;
+    else if (el.className && typeof el.className === 'string') {
+        sel = el.tagName.toLowerCase() + '.' + el.className.split(' ')[0];
+    } else if (el.getAttribute('data-testid')) {
+        sel = '[data-testid="' + el.getAttribute('data-testid') + '"]';
+    }
+    _utpSend('click', sel, null);
+}, true);
 
-    send('page.goto', window.location.href, null);
-    window.__utp_steps__ = steps;
-})();
-</script>"""
+document.addEventListener('change', function(e) {
+    var el = e.target;
+    if (el.tagName === 'SELECT') {
+        var sel = el.tagName.toLowerCase();
+        if (el.id) sel = '#' + el.id;
+        _utpSend('select_option', sel, el.value);
+    } else if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+        var sel2 = el.tagName.toLowerCase();
+        if (el.id) sel2 = '#' + el.id;
+        else if (el.name) sel2 = '[name="' + el.name + '"]';
+        _utpSend('fill', sel2, el.value);
+    }
+}, true);
+
+document.addEventListener('submit', function(e) {
+    _utpSend('submit', e.target.tagName.toLowerCase(), null);
+}, true);
+"""
 
 
-class RecordingProxy:
-    """Manage mitmproxy instance for recording browser actions."""
+class RecorderBrowser:
+    """Manage a Playwright Chromium browser for recording user actions.
 
-    def __init__(self, port: int = 8888) -> None:
-        self.port = port
-        self.running = False
-        self.ws_manager: WebSocketManager | None = None  # noqa: F821
+    Launches a visible browser, injects recording JavaScript into every
+    page, and streams captured interaction events via WebSocket.
+    """
 
-    @property
-    def active(self) -> bool:
-        """Whether the proxy server is currently running."""
-        return self.running
+    def __init__(self) -> None:
+        self.playwright: Any = None
+        self.browser: Any = None
+        self.context: Any = None
+        self.page: Any = None
+        self._ws_manager: WebSocketManager | None = None
+        self._steps: list[dict[str, Any]] = []
 
-    @property
-    def proxy_url(self) -> str | None:
-        """Return the proxy URL string if running, else None."""
-        if self.running:
-            return f"http://localhost:{self.port}"
-        return None
+    async def start(self, url: str, ws_manager: WebSocketManager) -> None:
+        """Launch Playwright browser, navigate to *url*, and begin recording.
 
-    async def start(self, port: int = 8888) -> str:
-        """Start the mitmproxy recording proxy.
-
-        Returns the proxy URL string (e.g. http://localhost:8888).
+        Args:
+            url: The target website URL to open in the browser.
+            ws_manager: WebSocket manager for broadcasting captured steps.
         """
-        self.port = port
-        self.running = True
-        return self.proxy_url or f"http://localhost:{port}"
+        self._ws_manager = ws_manager
+        self._steps = []
 
-    async def stop(self) -> None:
-        """Stop the recording proxy."""
-        self.running = False
+        self.playwright = await async_playwright().start()
+        self.browser = await self.playwright.chromium.launch(
+            headless=False,
+            args=["--start-maximized"],
+        )
+        self.context = await self.browser.new_context(
+            viewport={"width": 1920, "height": 1080},
+            locale="zh-CN",
+        )
+        self.page = await self.context.new_page()
+
+        # Expose a Python callback that the injected JS can call
+        await self.page.expose_function("utpRecordAction", self._on_action)
+
+        # Inject recording JS before every page load
+        await self.page.add_init_script(RECORDING_JS)
+
+        await self.page.goto(url, wait_until="domcontentloaded")
+
+        # Capture subsequent navigations (skip the initial one)
+        self.page.on(
+            "framenavigated",
+            lambda frame: self._on_navigate(frame) if frame == self.page else None,
+        )
+
+    async def _on_action(self, json_str: str) -> None:
+        """Called by injected JS when the user interacts with the page.
+
+        Parses the JSON event, appends it to the internal step list, and
+        broadcasts it to connected WebSocket clients.
+        """
+        event: dict[str, Any] = json.loads(json_str)
+        action = event.get("action", "click")
+        selector: str = event.get("selector", "")
+        value: str = event.get("value", "")
+
+        self._steps.append({"action": action, "selector": selector, "value": value})
+
+        if self._ws_manager:
+            await self._ws_manager.broadcast(
+                "step_recorded",
+                {
+                    "action": action,
+                    "selector": selector,
+                    "value": value,
+                    "index": len(self._steps),
+                },
+            )
+
+    async def _on_navigate(self, page: Any) -> None:
+        """Capture page navigations that occur after user interaction.
+
+        The initial navigation triggered by ``start()`` is skipped because
+        ``_steps`` is empty at that point.
+        """
+        url: str = page.url
+        if len(self._steps) == 0:
+            return  # skip initial page load
+
+        self._steps.append({"action": "navigate", "selector": url, "value": ""})
+        if self._ws_manager:
+            await self._ws_manager.broadcast(
+                "step_recorded",
+                {
+                    "action": "navigate",
+                    "selector": url,
+                    "value": "",
+                    "index": len(self._steps),
+                },
+            )
+
+    async def stop(self) -> list[dict[str, Any]]:
+        """Close the browser and return all captured steps."""
+        if self.browser:
+            await self.browser.close()
+        if self.playwright:
+            await self.playwright.stop()
+        return list(self._steps)
+
+    def stop_sync(self) -> list[dict[str, Any]]:
+        """Synchronous no-op stop for testing when browser was never launched."""
+        self._steps.clear()
+        return []
+
+    async def get_steps(self) -> list[dict[str, Any]]:
+        """Return captured steps so far (async, for API use)."""
+        return list(self._steps)
+
+    def get_steps_sync(self) -> list[dict[str, Any]]:
+        """Return captured steps (sync, for testing)."""
+        return list(self._steps)

@@ -12,7 +12,7 @@ from app.core.db import get_db
 from app.core.permissions import get_project_member, require_editor
 from app.models.project_member import ProjectMember
 from app.models.user import User
-from app.recorder.proxy_server import RecordingProxy
+from app.recorder.proxy_server import RecorderBrowser
 from app.recorder.translator import ActionTranslator
 from app.recorder.ws_manager import WebSocketManager
 from app.schemas.common import APIResponse
@@ -28,7 +28,7 @@ router = APIRouter(
 
 # Module-level shared state
 _ws_manager = WebSocketManager()
-_proxy = RecordingProxy()
+_recorder = RecorderBrowser()
 _recorded_steps: list[dict[str, Any]] = []
 
 
@@ -39,12 +39,12 @@ async def get_recorder_status(
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> APIResponse[RecorderStatusResponse]:
     """Get the current recording session status."""
+    steps = await _recorder.get_steps()
+    all_steps = steps + _recorded_steps
     status = RecorderStatusResponse(
         is_recording=_ws_manager.is_recording,
-        proxy_port=_proxy.port if _proxy.active else None,
-        proxy_url=_proxy.proxy_url,
-        steps_count=len(_recorded_steps),
-        recorded_steps=list(_recorded_steps),
+        steps_count=len(all_steps),
+        recorded_steps=list(all_steps),
     )
     return APIResponse.ok(data=status)
 
@@ -57,19 +57,19 @@ async def start_recording(
     member: ProjectMember = Depends(require_editor),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> APIResponse[dict[str, Any]]:
-    """Start a recording session for the given target URL."""
+    """Start a recording session: launch Playwright browser and begin capturing."""
     _recorded_steps.clear()
     _ws_manager.is_recording = True
-    _ws_manager.proxy_port = req.port
 
-    proxy_url = await _proxy.start(port=req.port)
+    await _recorder.start(url=req.url, ws_manager=_ws_manager)
 
     return APIResponse.ok(
         data={
-            "proxy_url": proxy_url,
-            "proxy_port": req.port,
-            "target_url": req.target_url,
-            "message": "Recording started. Configure your browser proxy to the proxy_url.",
+            "target_url": req.url,
+            "message": (
+                "Recording started. Playwright browser launched "
+                "- operate in the browser window."
+            ),
         }
     )
 
@@ -81,23 +81,24 @@ async def stop_recording(
     member: ProjectMember = Depends(require_editor),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> APIResponse[RecorderStopResponse]:
-    """Stop the current recording session and return captured steps."""
-    await _proxy.stop()
+    """Stop the current recording session, close browser, and return captured steps."""
+    browser_steps = await _recorder.stop()
     _ws_manager.is_recording = False
 
-    steps = list(_recorded_steps)
+    # Merge browser-captured steps with any WebSocket-received steps
+    all_steps = browser_steps + _recorded_steps
 
     translator = ActionTranslator()
     yaml_content: str | None = None
-    if steps:
+    if all_steps:
         yaml_content = translator.generate_yaml(
-            steps, name="Recorded Test", base_url=""
+            all_steps, name="Recorded Test", base_url=""
         )
 
     _recorded_steps.clear()
 
     return APIResponse.ok(
-        data=RecorderStopResponse(steps=steps, yaml_content=yaml_content)
+        data=RecorderStopResponse(steps=all_steps, yaml_content=yaml_content)
     )
 
 
