@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
-import { Card, Row, Col, Button, Typography, App, Spin } from "antd";
+import { Card, Row, Col, Button, Typography, App, Spin, Modal, Form, Input } from "antd";
 import { PlusOutlined, FolderOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
-import { listProjects, type ProjectResponse } from "../api/projects";
+import { listProjects, createProject, type ProjectResponse } from "../api/projects";
 
 const { Title, Text, Paragraph } = Typography;
 
 export default function Projects() {
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [form] = Form.useForm();
   const navigate = useNavigate();
   const { message } = App.useApp();
 
@@ -27,6 +30,21 @@ export default function Projects() {
     }
   };
 
+  const handleCreate = async (values: { name: string; description?: string }) => {
+    setSubmitting(true);
+    try {
+      const project = await createProject(values);
+      message.success("项目创建成功");
+      setModalOpen(false);
+      form.resetFields();
+      navigate(`/${project.id}/cases`);
+    } catch {
+      message.error("创建项目失败");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div style={{ textAlign: "center", padding: 80 }}>
@@ -39,7 +57,7 @@ export default function Projects() {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
         <Title level={4} style={{ margin: 0 }}>项目列表</Title>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => message.info("创建项目功能将在后续版本实现")}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
           新建项目
         </Button>
       </div>
@@ -47,9 +65,9 @@ export default function Projects() {
       {projects.length === 0 ? (
         <Card style={{ textAlign: "center", padding: 60 }}>
           <FolderOutlined style={{ fontSize: 48, color: "#ccc", marginBottom: 16 }} />
-          <Paragraph type="secondary">暂无项目，请先创建项目</Paragraph>
-          <Button type="primary" onClick={() => message.info("请在 Swagger 中创建项目: POST /api/v1/projects")}>
-            如何创建项目?
+          <Paragraph type="secondary">暂无项目，点击上方按钮创建第一个项目</Paragraph>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
+            新建项目
           </Button>
         </Card>
       ) : (
@@ -68,6 +86,35 @@ export default function Projects() {
           ))}
         </Row>
       )}
+
+      <Modal
+        title="新建项目"
+        open={modalOpen}
+        onCancel={() => setModalOpen(false)}
+        footer={null}
+        destroyOnClose
+      >
+        <Form form={form} layout="vertical" onFinish={handleCreate}>
+          <Form.Item
+            name="name"
+            label="项目名称"
+            rules={[{ required: true, message: "请输入项目名称" }]}
+          >
+            <Input placeholder="例如：淘宝网测试" maxLength={100} />
+          </Form.Item>
+          <Form.Item name="description" label="项目描述">
+            <Input.TextArea placeholder="可选，简要描述项目用途" rows={3} />
+          </Form.Item>
+          <Form.Item style={{ marginBottom: 0, textAlign: "right" }}>
+            <Button onClick={() => setModalOpen(false)} style={{ marginRight: 8 }}>
+              取消
+            </Button>
+            <Button type="primary" htmlType="submit" loading={submitting}>
+              创建
+            </Button>
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }
