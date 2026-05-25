@@ -347,16 +347,47 @@ steps:
 
 ## 开发
 
-### 运行测试
+### 执行示例用例
 
 ```bash
-# 后端 (155 tests)
+# CLI 直接执行 (不需要启动平台)
+cd backend
+poetry run pscli run case samples/health_check.yaml
+
+# 输出:
+#   GET https://httpbin.org/get
+#   Status: 200
+#   Time: 1075ms
+#   PASS eq: Values are equal: 200
+#   All assertions passed!
+```
+
+| 示例文件 | 说明 | 能否执行 |
+|----------|------|----------|
+| [samples/health_check.yaml](backend/samples/health_check.yaml) | GET httpbin → 断言 200 | ✅ 可直接运行 |
+| [samples/login_case.yaml](backend/samples/login_case.yaml) | POST example.com → 提取 token → 断言 | ❌ example.com 无法访问 |
+| [samples/mixed_order_flow.yaml](backend/samples/mixed_order_flow.yaml) | API + UI 混合下单流程 | ❌ 需要真实环境 |
+
+### 运行测试套件
+
+```bash
+# 后端单元测试 (155 tests)
 cd backend
 poetry run pytest tests/ -v
+
+# 运行特定模块测试
+poetry run pytest tests/executor/api/ -v      # API 执行器
+poetry run pytest tests/executor/ui/ -v       # UI 执行器
+poetry run pytest tests/executor/common/ -v   # 共用层
+poetry run pytest tests/test_auth.py -v       # 认证
+poetry run pytest tests/test_projects.py -v   # 项目
+poetry run pytest tests/test_cases.py -v      # 用例
+
+# 代码检查
 poetry run ruff check .
 poetry run mypy app/ tests/
 
-# 前端 (31 tests)
+# 前端测试 (31 tests)
 cd frontend
 npx vitest run
 npx tsc --noEmit
