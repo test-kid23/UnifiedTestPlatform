@@ -14,6 +14,7 @@ interface RecordingState {
   yamlContent: string | null;
   setRecording: (url: string) => void;
   addStep: (step: RecordedStep) => void;
+  appendSteps: (newSteps: RecordedStep[]) => void;
   setSteps: (steps: RecordedStep[]) => void;
   setYaml: (yaml: string | null) => void;
   stopRecording: () => void;
@@ -31,6 +32,9 @@ export const useRecordingStore = create<RecordingState>((set) => ({
 
   addStep: (step: RecordedStep) =>
     set((state) => ({ steps: [...state.steps, step] })),
+
+  appendSteps: (newSteps: RecordedStep[]) =>
+    set((state) => ({ steps: [...state.steps, ...newSteps] })),
 
   setSteps: (steps: RecordedStep[]) => set({ steps }),
 

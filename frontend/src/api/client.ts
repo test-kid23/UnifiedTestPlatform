@@ -3,9 +3,10 @@ import axios from "axios";
 const client = axios.create({
   baseURL: "/api/v1",
   timeout: 30000,
+  withCredentials: true,
 });
 
-// Request interceptor: inject JWT
+// Request interceptor: inject JWT from localStorage (backward compat)
 client.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) {
@@ -26,7 +27,9 @@ client.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       localStorage.removeItem("token");
-      window.location.href = "/login";
+      if (window.location.pathname !== "/login") {
+        window.location.href = "/login";
+      }
     }
     return Promise.reject(error);
   }

@@ -32,3 +32,7 @@ export async function register(
 export async function getMe(): Promise<User> {
   return client.get("/auth/me");
 }
+
+export async function logout(): Promise<void> {
+  await client.post("/auth/logout");
+}

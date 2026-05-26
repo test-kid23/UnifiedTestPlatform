@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { IntlProvider } from "react-intl";
+import zhCN from "../../i18n/zh-CN.json";
 
 // Mock auth store
 vi.mock("../../stores/useAuthStore", () => ({
@@ -41,11 +43,13 @@ import RecordPage from "../RecordPage";
 
 function renderInRoute(path: string) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/:ns/record" element={<RecordPage />} />
-      </Routes>
-    </MemoryRouter>
+    <IntlProvider locale="zh-CN" messages={zhCN}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/:ns/record" element={<RecordPage />} />
+        </Routes>
+      </MemoryRouter>
+    </IntlProvider>
   );
 }
 

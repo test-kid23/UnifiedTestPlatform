@@ -530,7 +530,359 @@ CI 预留与前端完善：Mock CI 接口，前端对接所有页面，中英文
 
 
 
+# 十三、测试核心引擎
+测试执行引擎功能需求说明
+目标：指导 Claude Code 实现 API 自动化测试和 UI 自动化测试的核心执行代码，使其能解析 YAML 用例，执行测试，生成 Allure 报告，并返回结构化结果给平台。
 
+## 一、总体要求
+独立模块：执行引擎位于 backend/executor/ 包内，可被平台后端通过函数调用或子进程调用。
+全异步：接口请求使用 httpx.AsyncClient，UI 操作使用 Playwright 的异步 API，统一使用 asyncio 管理。
+数据驱动：支持从数据文件（CSV/YAML）中读取多行参数，对用例进行多次迭代执行。
+报告集成：执行过程中实时写入 Allure 兼容的 JSON 结果文件，执行完毕后由平台调用 Allure CLI 生成 HTML 报告。
+错误处理：任何步骤失败不应导致引擎崩溃，需捕获异常，记录详细日志，并标记用例失败。
+
+## 二、API 自动化测试功能详细需求
+### 2.1 YAML 用例规范
+引擎必须解析如下格式的 YAML 用例（已在平台设计中定义，但引擎要能准确解析）。
+字段说明：
+name: 用例名称
+type: 固定 api
+description: 可选
+variables: 可选，局部变量定义，可引用环境变量 ${env.VAR_NAME}
+data_file: 可选，数据驱动文件名（由平台传入实际数据或数据文件路径）
+parameters: 当使用数据驱动时，将数据行字段映射到变量，如 keyword: $data.keyword
+request: 请求定义
+method: GET/POST/PUT/DELETE/PATCH 等
+url: 完整的 URL 模板，可引用变量 ${var_name}
+headers: 字典，值可引用变量
+body: 请求体（JSON 字符串，或直接 YAML 对象，引擎自动转 JSON），可引用变量
+params: URL 查询参数，字典
+timeout: 超时秒数（可选，默认 30）
+allow_redirects: 是否跟随重定向（默认 True）
+extract: 可选，从响应中提取变量，用于后续步骤或断言
+name: 变量名
+jsonpath: JSONPath 表达式（或简单字段路径），提取值
+header: 从响应头提取
+regex: 正则提取
+validators: 断言列表，每个断言包含：
+eq: 相等断言，列表 [actual_source, expected]
+contains: 包含断言
+jsonpath_eq: JSONPath 取值后相等
+status_code: 专门的状态码断言，可直接 status_code: 200 或使用 eq: ["status_code", 200]
+其他比较操作：gt, lt, in, not_null 等
+实际用例示例（与平台设计同）：
+```yaml
+name: 获取商品详情
+type: api
+variables:
+  base_url: ${env.TAOBAO_URL}
+  product_id: 123
+request:
+  method: GET
+  url: ${base_url}/products/${product_id}
+  headers:
+    User-Agent: Mozilla/5.0
+  timeout: 10
+extract:
+  - name: product_title
+    jsonpath: $.data.title
+validators:
+  - status_code: 200
+  - jsonpath_eq: ["$.code", 0]
+  - contains: ["body", "商品"]
+```
+### 2.2 变量解析与替换
+引擎需要实现一个变量上下文（VariableContext），合并环境变量（从数据库或配置注入）、数据驱动参数、局部变量。
+替换语法：${variable_name}，支持嵌套路径如 ${env.BASE_URL}，若变量不存在则报错并停止执行。
+所有 url、headers、body 中的字符串都需要经过变量替换（使用正则或模板引擎，如 string.Template 或 jinja2，但必须确保安全）。
+
+### 2.3 HTTP 执行器 (httpx)
+使用全局 httpx.AsyncClient 实例，配置连接池、超时、重试次数（可配置）。
+根据 YAML 中的请求定义构建 httpx.Request，发送并获取 httpx.Response。
+记录以下信息用于报告和日志：
+请求方法、URL、请求头、请求体（脱敏）
+响应状态码、响应头、响应体（可截断）
+耗时（毫秒）
+如果请求出错（网络错误、超时），将异常信息记录，用例标记为 broken。
+
+### 2.4 断言执行
+引擎根据 validators 列表依次执行断言。
+
+支持的断言操作：
+eq: 比较两个值（实际值 vs 期望值）。实际值可以是：status_code、body（原始文本）、变量或提取值。
+jsonpath_eq: 使用 jsonpath-ng 或类似库解析响应体 JSON，取出值，与期望比较。
+contains: 实际值是否包含期望字符串。
+status_code: 简写，内部转换为 eq。
+每个断言结果记录为 Allure 的一个步骤，失败时抛出 AssertionError 并记录详细信息。
+### 2.5 变量提取
+执行完请求后，若定义了 extract，则按顺序提取变量并存入变量上下文。
+支持从响应 JSON (jsonpath)、响应头、响应体正则提取。
+提取的值可被后续步骤或同一用例的断言使用。
+
+### 2.6 数据驱动实现
+如果用例定义了 data_file 或外部数据，引擎获得数据行列表（list of dict）。
+对每一行数据，将字段映射到 parameters 并更新变量上下文，然后执行一次请求+断言。
+每次迭代生成独立的 Allure 测试用例（用参数化显示）。
+数据来源：平台在调用引擎时，会将数据文件内容作为参数传入（JSON 字符串），引擎解析即可。
+
+## 2.7 Allure 报告生成
+引擎生成 Allure 结果文件，使用 allure-python-commons 库。
+结构：
+每个 YAML 用例 -> allure.dynamic.suite 一个 Test Case。
+如果有数据驱动，使用 allure.dynamic.parameterize。
+请求步骤作为 allure.step，内部可附加请求/响应附件。
+断言作为 step 内的子步骤。
+结果文件写入到临时目录，执行完毕后返回目录路径给平台，由平台调用 allure generate 命令。
+注意：如果不引入 allure-python-commons 作为依赖，可直接生成 Allure JSON 文件（符合 Allure 格式），以降低依赖。但推荐使用官方库以保持兼容性。
+
+## 三、UI 自动化测试功能详细需求
+### 3.1 YAML 用例规范（UI 部分）
+UI 用例 type: ui，包含一系列步骤（steps），每个步骤一个动作。
+步骤字段：
+action: 动作关键字，必须实现以下核心动作：
+navigate: 导航到 URL，参数 url
+click: 点击元素，参数 selector（支持 text=, css, xpath, role）
+fill: 输入文本，参数 selector, value
+select_option: 下拉选择，参数 selector, value 或 label
+hover: 悬停，参数 selector
+wait_for_selector: 等待元素可见，参数 selector, timeout 可选
+wait_for_timeout: 等待固定毫秒，参数 timeout
+assert_text: 断言元素文本包含或等于，参数 selector, expected
+assert_visible: 断言元素可见
+assert_hidden: 断言元素不可见
+screenshot: 截图，可选参数 name
+press: 键盘按键，参数 key (如 'Enter')
+scroll: 滚动到元素，参数 selector
+selector: 元素定位字符串，支持：
+text=登录 按文本定位
+css=.btn CSS 选择器
+xpath=//button XPath
+role=button[name="submit"] 角色定位
+value: 输入值，支持变量替换
+url: 导航目标 URL，支持变量
+步骤示例：
+```yaml
+steps:
+  - action: navigate
+    url: ${env.BASE_URL}
+  - action: fill
+    selector: "#username"
+    value: ${env.USER}
+  - action: click
+    selector: text=登录
+  - action: wait_for_selector
+    selector: ".user-avatar"
+  - action: assert_text
+    selector: ".welcome"
+    expected: "欢迎"
+```
+### 3.2 Playwright 执行器
+使用 Playwright 的异步 API (async with sync_playwright()... 或 async with async_playwright())。
+每个 UI 用例启动一次浏览器上下文（可配置浏览器类型：chromium/firefox/webkit，默认 chromium）。
+每步执行：
+解析 action，调用对应 Playwright 方法。
+每一步都作为一个 Allure 步骤，失败时自动截图并附加到报告。
+支持超时设置，操作超时则标记失败。
+变量替换：在 url, value, selector 等字段中支持 ${var} 替换。
+断言动作：使用 Playwright 的 expect(locator).to_have_text() 等，断言失败时抛出异常。
+
+### 3.3 截图与日志
+每当执行 screenshot 动作或失败时自动截图，图片以 base64 或文件形式附加到 Allure 报告。
+每个 UI 步骤记录执行耗时、使用的选择器。
+必须确保浏览器资源在用例结束后正确关闭（上下文和浏览器实例）。
+
+### 3.4 混合场景支持
+混合用例 type: mixed，steps 中包含 type: api 和 type: ui 的步骤。
+引擎需要按顺序执行，步骤间共享变量上下文。
+API 步骤和 UI 步骤各自调用对应的执行器方法。
+## 四、执行引擎与平台的接口
+为了让平台能够调用引擎，需要定义清晰的调用接口。
+### 4.1 执行引擎入口
+提供一个异步函数，例如：
+```python
+async def execute_plan(execution_id: int, cases: List[dict], env_vars: dict, config: dict, report_dir: Path) -> dict:
+    """
+    参数：
+        execution_id: 平台执行记录ID，用于更新状态和日志
+        cases: 用例数据列表，每个元素包含 {'id': case_id, 'yaml_content': str, 'data_file_content': Optional[str], ...}
+        env_vars: 环境变量字典
+        config: 执行配置，如并发数、重试次数、浏览器类型、超时等
+        report_dir: Allure 结果输出目录
+    返回：
+        执行摘要字典，包含 total, passed, failed, broken, skipped
+    """
+```
+平台在收到执行请求后，构建上述参数，然后使用 asyncio.create_task 或子进程调用该函数。
+
+引擎在运行过程中，应能够更新 execution 表的状态（比如状态变为 running，完成后变为 finished），并通过平台提供的回调或数据库操作插入 execution_logs。由于引擎和平台共享数据库，可以直接使用 SQLAlchemy 异步会话操作。
+
+### 4.2 回调机制
+为避免引擎直接操作数据库导致耦合，可定义接口：
+引擎通过一个抽象的 ExecutionCallback 接口来更新状态和日志。
+平台实现该接口（例如使用数据库 session），在调用引擎时传入实例。
+接口示例：
+```python
+class ExecutionCallback(ABC):
+    async def on_step_start(self, execution_id: int, case_id: int, step_order: int, message: str): ...
+    async def on_step_end(self, execution_id: int, case_id: int, step_order: int, status: str, duration: float): ...
+    async def on_case_end(self, execution_id: int, case_id: int, status: str, summary: dict): ...
+    async def on_allure_report(self, execution_id: int, report_dir: Path): ...
+```
+这样的设计让引擎与平台解耦，便于测试引擎的单元测试。
+
+## 五、实现要求（给 Claude Code 的指令）
+引擎模块：在 backend/executor/ 中实现以下文件：
+yaml_loader.py：解析 YAML，校验结构。
+variable_resolver.py：变量上下文，替换 ${}。
+http_executor.py：封装 httpx.AsyncClient，发送请求，返回统一的结果对象。
+ui_executor.py：Playwright 操作分发，实现所有 action。
+step_runner.py：根据步骤类型调用 http 或 ui 执行器，处理断言、提取，管理 Allure 步骤。
+data_driver.py：数据驱动迭代器。
+allure_integration.py：封装 Allure 生命周期，生成测试用例和步骤。
+engine.py：核心调度，顺序或并发执行用例，处理重试，汇总结果。
+callback.py：定义 ExecutionCallback 抽象类。
+平台集成：在平台触发执行的 API 端点中（POST /{ns}/plans/{id}/run），构建参数，异步调用 execute_plan，并传入数据库回调实现。
+单元测试：为引擎的关键部分编写异步测试，使用 pytest-asyncio、respx（模拟 httpx 响应）、playwright 的 headless 模式。确保至少覆盖：变量替换、HTTP 成功/失败、断言、数据驱动迭代、UI 基本步骤。
+-- **文档：生成引擎模块的简要使用文档，以便后续维护。**
+
+## 六、playwright录制功能需求
+UI自动化录制功能需求补充
+此章节应插入至原需求文档的“UI自动化测试功能详细需求”部分之后，作为独立小节。
+
+### 6.1、产品定位与实现策略
+目标：帮助测试人员通过“所见即所得”的操作，快速生成符合平台YAML规范的UI用例，降低编写门槛。
+
+策略：采用 “本地录制 + 平台转换” 的务实方案，避免在Web端内嵌浏览器带来的高昂实现成本与性能问题。具体分为两个工具：
+- 离线录制CLI（Playwright Codegen增强版）
+- 在线录制辅助（轻量代理模式，可选实现）
+
+第一阶段优先交付离线录制CLI，确保功能可用，后期再扩展在线方案。
+
+## 6.2、离线录制CLI工具（核心交付）
+### 6.2.1 用户故事
+用户从平台下载一个Python录制脚本（或通过pip install安装轻量工具包）。
+本地运行该脚本，会打开被测浏览器窗口和Playwright Inspector。
+用户手动操作网页，所有操作被记录并实时展示。
+录制结束后，生成一个标准YAML文件。
+用户可直接将该YAML文件内容粘贴至平台用例编辑器，或通过API上传，完成用例创建。
+
+### 6.2.2 技术方案
+基于Playwright的codegen命令进行二次封装，因为它已经具备完善的操作捕获能力，只是输出为Python代码。我们将：
+调用playwright codegen --target python（Node.js版本）并拦截其输出。
+编写一个转换器，将生成的Python操作语句（如page.click(...), page.fill(...)）映射为平台YAML的步骤列表。
+增强变量提取和断言：在录制时支持用户通过特殊交互（如右键菜单）插入断言步骤。
+实现组件：
+recorder_cli/ ：独立目录或随平台包安装的命令行工具。
+入口：platform-recorder --output case.yaml
+核心转换器：recorder/translator.py 负责 Python ast 解析 → YAML 步骤。
+### 6.2.3 录制流程
+启动录制：platform-recorder --url https://taobao.com -o search.yaml
+程序内部执行：
+启动一个subprocess运行npx playwright codegen并指定输出Python代码到stdout。
+同时解析Python代码行（或使用--save-storage等功能，但主要靠解析输出）。
+实时将操作追加到一个缓存列表，并转换为YAML步骤。
+浏览器窗口打开，用户正常操作。
+当用户在终端按Ctrl+C或关闭浏览器，录制停止。
+转换器将缓存的所有步骤生成最终的YAML文件，包含默认的type: ui、browser: chromium和步骤列表。
+提示用户录制完成，YAML文件路径。
+断言和变量增强：
+在录制过程中，用户可在终端输入命令（如 assert text "欢迎"），录制器将该指令作为特殊步骤插入，如：
+
+```yaml
+- action: assert_text
+  selector: text=欢迎
+  expected: "欢迎"
+```
+同样可以手动添加extract命令，提取某个元素文本存入变量。
+
+### 6.2.4 操作映射规则
+Playwright Codegen生成的Python代码示例：
+
+```python
+page.goto("https://example.com")
+page.click("#search")
+page.fill("#search", "phone")
+page.press("#search", "Enter")
+```
+转换为YAML：
+
+```yaml
+steps:
+  - action: navigate
+    url: "https://example.com"
+  - action: click
+    selector: "#search"
+  - action: fill
+    selector: "#search"
+    value: "phone"
+  - action: press
+    selector: "#search"
+    key: "Enter"
+```
+转换器核心是维护一个action_map字典，将Playwright方法名映射到YAML动作关键字，并提取参数。对于复杂情况（如page.click的参数可能是selector字符串或locator对象），需要解析AST或正则匹配。
+
+支持的映射动作（必须实现）：
+page.goto → navigate
+page.click → click
+page.fill → fill
+page.select_option → select_option
+page.press → press
+page.hover → hover
+page.wait_for_selector → wait_for_selector
+page.wait_for_timeout → wait_for_timeout
+page.screenshot → screenshot
+page.go_back / page.go_forward → 扩展动作 go_back 等
+
+断言相关（通过终端输入）直接生成对应YAML步骤。
+
+### 6.2.5 YAML生成规范
+生成的YAML必须包含标准头部：
+
+```yaml
+name: # 用户可编辑，默认“录制用例_时间戳”
+type: ui
+browser: chromium
+base_url: # 可自动识别首次navigate的域名
+steps:
+  ...
+```
+录制完成后，用户可以手动修改YAML文件，添加变量、环境变量引用、数据驱动配置等。
+
+## 6.3、在线录制辅助（平台集成，可选高级功能）
+若需在平台内提供“接近原生”的录制体验，可以采用轻量级代理录制方案，无需内嵌浏览器，而是启动一个代理服务器，用户在本地浏览器设置代理，平台通过代理拦截和注入JS来记录操作，然后生成YAML。实现复杂度较高，作为V2目标。
+V2方案简述：
+平台生成一个临时代理端口和对应的Session ID。
+用户启动本地浏览器并配置代理到该端口（或使用Playwright启动并设置代理）。
+代理层基于mitmproxy实现，拦截请求并注入录制JS，捕获操作事件并通过WebSocket推送给平台前端。
+前端实时显示操作步骤，用户可手动添加断言。
+录制结束生成YAML直接保存在平台用例库。
+但第一阶段我们明确只交付离线录制CLI，保证可用性。
+## 6.4、与平台的集成方式
+### 6.4.1 平台侧支持
+在“用例管理”页面增加“录制用例”按钮，点击弹出引导窗口，提供：
+下载录制脚本链接（或pip install命令）
+录制使用文档
+上传YAML文件入口（拖拽或粘贴内容）
+上传后，平台自动解析YAML，创建用例草稿，进入编辑器。
+平台用例编辑器支持YAML语法校验，可识别steps结构并给出可视化步骤列表。
+### 6.4.2 工具部署
+录制CLI工具作为平台的一个子项目独立维护，可包含在 tools/recorder/ 目录下，通过Poetry管理依赖（依赖Playwright、pyyaml等）。平台后端提供API接受YAML内容创建用例。
+
+## 6.5、实现要求（给Claude Code的指引）
+创建 tools/recorder/ 目录：
+cli.py：命令行入口，使用click库实现参数解析。
+translator.py：核心转换逻辑，能够解析Playwright Python代码并输出YAML步骤。
+recorder.py：封装Playwright codegen进程调用，实时捕获输出行。
+测试用例：提供示例Python脚本，验证转换准确率。
+转换器要求：
+能够处理常见的页面操作映射。
+对无法映射的方法（如expect）给予警告并跳过或注释。
+生成的YAML必须符合平台用例规范。
+集成到平台前端：
+新增“录制引导”页面组件，提供下载链接和上传区域。
+上传API：POST /{ns}/cases/upload-yaml，接收YAML文本，返回用例ID。
+文档：
+生成录制工具的README，包含安装、使用、转换示例。
 
 待补充
 1.需要生成平台的接口文档

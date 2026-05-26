@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import time
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from app.executor.api.extractors import ResponseExtractor
 from app.executor.common.context import ExecutionContext
+from app.executor.common.events import ExecutionEvent, StepCompleted, StepStarted
 from app.executor.common.loader import RequestDef
 from app.executor.ui.ui_executor import UiExecutor
-
-if TYPE_CHECKING:
-    from app.executor.common.engine import ExecutionEvent
-
 
 # Response keys that can be referenced in validator arguments
 _RESPONSE_REF_KEYS = frozenset({
@@ -40,7 +37,7 @@ def _run_validators(
     String args matching response keys are resolved automatically.
     Raises AssertionError with all failure messages if any validator fails.
     """
-    from app.executor.common.validators import run_validator  # noqa: PLC0415
+    from app.executor.common.validators import run_validator
 
     failures: list[str] = []
     for rule_dict in rules:
@@ -83,13 +80,24 @@ class StepRunner:
         self.context = ExecutionContext()
         self._ui_executor: UiExecutor | None = None
 
+    async def finish_case(self) -> None:
+        """Close any active UI executor's BrowserContext between cases."""
+        if self._ui_executor is not None:
+            await self._ui_executor.finish_case()
+            self._ui_executor = None
+
     async def run_steps(self, steps: list[dict[str, Any]]) -> AsyncIterator[ExecutionEvent]:
         """Execute steps sequentially, yielding StepStarted/StepCompleted events.
 
         Raises ValueError for invalid step definitions (missing type/action/request).
+
+        Uses a dispatch table rather than if/elif so new step types can be registered
+        without modifying this method — consistent with action_registry and validators.
         """
-        # Lazy import to avoid circular dependency with engine.py
-        from app.executor.common.engine import StepCompleted, StepStarted  # noqa: PLC0415
+        _dispatch = {
+            "api": self._run_api_step,
+            "ui": self._run_ui_step,
+        }
 
         for i, step in enumerate(steps):
             step_order = i + 1
@@ -97,15 +105,13 @@ class StepRunner:
 
             if not step_type:
                 raise ValueError("Step missing required 'type' field")
-            if step_type not in ("api", "ui"):
+
+            executor = _dispatch.get(step_type)
+            if executor is None:
                 raise ValueError(f"Unknown step type: {step_type!r}")
 
-            if step_type == "api":
-                async for event in self._run_api_step(step, step_order, StepStarted, StepCompleted):
-                    yield event
-            elif step_type == "ui":
-                async for event in self._run_ui_step(step, step_order, StepStarted, StepCompleted):
-                    yield event
+            async for event in executor(step, step_order, StepStarted, StepCompleted):
+                yield event
 
     async def _run_api_step(
         self,

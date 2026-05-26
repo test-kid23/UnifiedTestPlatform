@@ -1,7 +1,7 @@
-from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.models.project import Project
 from app.models.project_member import ProjectMember
 from app.models.user import User
@@ -30,7 +30,6 @@ class ProjectService:
         self.db.add(project)
         await self.db.flush()
 
-        # Auto-add creator as owner member
         member = ProjectMember(
             project_id=project.id,
             user_id=user.id,
@@ -47,10 +46,7 @@ class ProjectService:
         )
         project = result.scalar_one_or_none()
         if project is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Project not found",
-            )
+            raise NotFoundError("Project not found")
         return project
 
     async def update(self, project_id: int, data: ProjectUpdate) -> Project:
@@ -69,20 +65,14 @@ class ProjectService:
         await self.db.flush()
 
     async def add_member(self, project_id: int, data: MemberAdd) -> ProjectMember:
-        # Check project exists
         await self.get(project_id)
 
-        # Check user exists
         user_result = await self.db.execute(
             select(User).where(User.id == data.user_id)
         )
         if user_result.scalar_one_or_none() is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="User not found",
-            )
+            raise NotFoundError("User not found")
 
-        # Check if already a member
         existing = await self.db.execute(
             select(ProjectMember).where(
                 ProjectMember.project_id == project_id,
@@ -90,10 +80,7 @@ class ProjectService:
             )
         )
         if existing.scalar_one_or_none() is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="User is already a member of this project",
-            )
+            raise ConflictError("User is already a member of this project")
 
         member = ProjectMember(
             project_id=project_id,
@@ -114,7 +101,6 @@ class ProjectService:
         return list(result.scalars().all())
 
     async def remove_member(self, project_id: int, user_id: int) -> None:
-        # Prevent removing the owner
         owner_check = await self.db.execute(
             select(ProjectMember).where(
                 ProjectMember.project_id == project_id,
@@ -123,10 +109,7 @@ class ProjectService:
             )
         )
         if owner_check.scalar_one_or_none() is not None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot remove the project owner",
-            )
+            raise ForbiddenError("Cannot remove the project owner")
 
         target = await self.db.execute(
             select(ProjectMember).where(
@@ -136,10 +119,7 @@ class ProjectService:
         )
         member = target.scalar_one_or_none()
         if member is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Member not found",
-            )
+            raise NotFoundError("Member not found")
 
         await self.db.delete(member)
         await self.db.flush()

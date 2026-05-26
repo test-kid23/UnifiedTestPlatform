@@ -17,3 +17,12 @@ class APIResponse(BaseModel, Generic[T]):
     @classmethod
     def error(cls, code: int, message: str, data: T | None = None) -> "APIResponse[T]":
         return cls(code=code, message=message, data=data)
+
+
+class PaginatedResponse(BaseModel, Generic[T]):
+    """Generic paginated response wrapper per python-best-practices."""
+    items: list[T]
+    total: int
+    page: int
+    size: int
+    has_more: bool

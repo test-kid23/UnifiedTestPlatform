@@ -1,11 +1,21 @@
-import { Layout, Menu, Typography, App } from "antd";
+import { Layout, Menu, Typography, App, Button, Dropdown } from "antd";
 import {
   ProjectOutlined,
   ExperimentOutlined,
   VideoCameraOutlined,
+  KeyOutlined,
+  ThunderboltOutlined,
+  HistoryOutlined,
+  DashboardOutlined,
+  FileTextOutlined,
+  AuditOutlined,
+  GlobalOutlined,
 } from "@ant-design/icons";
 import { useNavigate, Outlet, useLocation, Link } from "react-router-dom";
+import { FormattedMessage, useIntl } from "react-intl";
 import { useAuthStore } from "../../stores/useAuthStore";
+import { useLocale } from "../../i18n/LocaleProvider";
+import type { Locale } from "../../i18n";
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -15,13 +25,14 @@ export default function AppLayout() {
   const location = useLocation();
   const { user, logout } = useAuthStore();
   const { message } = App.useApp();
+  const intl = useIntl();
+  const { locale, setLocale } = useLocale();
 
   const handleLogout = () => {
     logout();
     navigate("/login");
   };
 
-  // Extract namespace (project ID) from URL: /:ns/...
   const namespace = location.pathname.match(/^\/(\d+)\//)?.[1] || null;
 
   const getSelectedKey = (): string => {
@@ -29,6 +40,7 @@ export default function AppLayout() {
     if (namespace) {
       if (path.includes("/cases")) return "/cases";
       if (path.includes("/record")) return "/record";
+      if (path.includes("/audit-logs")) return "/audit-logs";
     }
     return "/projects";
   };
@@ -37,17 +49,47 @@ export default function AppLayout() {
     {
       key: "/projects",
       icon: <ProjectOutlined />,
-      label: "项目",
+      label: <FormattedMessage id="nav.projects" />,
     },
     {
       key: "/cases",
       icon: <ExperimentOutlined />,
-      label: "用例管理",
+      label: <FormattedMessage id="nav.cases" />,
     },
     {
       key: "/record",
       icon: <VideoCameraOutlined />,
-      label: "录制",
+      label: <FormattedMessage id="nav.record" />,
+    },
+    {
+      key: "/env-vars",
+      icon: <KeyOutlined />,
+      label: <FormattedMessage id="nav.envVars" />,
+    },
+    {
+      key: "/plans",
+      icon: <ThunderboltOutlined />,
+      label: <FormattedMessage id="nav.plans" />,
+    },
+    {
+      key: "/executions",
+      icon: <HistoryOutlined />,
+      label: <FormattedMessage id="nav.executions" />,
+    },
+    {
+      key: "/dashboard",
+      icon: <DashboardOutlined />,
+      label: <FormattedMessage id="nav.dashboard" />,
+    },
+    {
+      key: "/data-files",
+      icon: <FileTextOutlined />,
+      label: <FormattedMessage id="nav.dataFiles" />,
+    },
+    {
+      key: "/audit-logs",
+      icon: <AuditOutlined />,
+      label: <FormattedMessage id="nav.auditLogs" />,
     },
   ];
 
@@ -57,9 +99,19 @@ export default function AppLayout() {
     } else if (namespace) {
       navigate(`/${namespace}${key}`);
     } else {
-      message.info("请先从项目列表中选择一个项目");
+      message.info(intl.formatMessage({ id: "app.selectProject" }));
       navigate("/projects");
     }
+  };
+
+  const localeLabels: Record<Locale, string> = { "zh-CN": "中文", "en-US": "English" };
+
+  const localeMenuItems = {
+    items: (["zh-CN", "en-US"] as Locale[]).map((l) => ({
+      key: l,
+      label: localeLabels[l],
+      onClick: () => setLocale(l),
+    })),
   };
 
   return (
@@ -104,18 +156,31 @@ export default function AppLayout() {
             justifyContent: "flex-end",
             alignItems: "center",
             borderBottom: "1px solid #f0f0f0",
+            gap: 12,
           }}
         >
-          <Text style={{ marginRight: 16 }}>
-            欢迎, {user?.username}
+          <Dropdown menu={localeMenuItems} trigger={["click"]}>
+            <Button
+              size="small"
+              icon={<GlobalOutlined />}
+              style={{ border: "none" }}
+            >
+              {localeLabels[locale]}
+            </Button>
+          </Dropdown>
+          <Text>
+            <FormattedMessage
+              id="app.welcome"
+              values={{ username: user?.username }}
+            />
             {namespace && (
               <Text type="secondary" style={{ marginLeft: 8 }}>
-                | 当前项目: #{namespace}
+                | <FormattedMessage id="app.currentProject" />: #{namespace}
               </Text>
             )}
           </Text>
           <Link to="/login" onClick={handleLogout}>
-            退出登录
+            <FormattedMessage id="app.logout" />
           </Link>
         </Header>
         <Content

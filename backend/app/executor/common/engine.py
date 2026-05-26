@@ -1,64 +1,21 @@
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Literal
 
 from app.executor.api.http_executor import HttpExecutor
+from app.executor.common.event_sink import EventSink
+from app.executor.common.events import (
+    CaseCompleted,
+    CaseStarted,
+    ExecutionEvent,
+    StepCompleted,
+    StepStarted,
+)
 from app.executor.common.step_runner import StepRunner
 from app.executor.ui.browser_pool import BrowserPool
-
-
-@dataclass
-class ExecutionEvent:
-    """Base event for execution stream."""
-
-    execution_id: int
-    case_id: int = 0
-    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # noqa: UP017
-
-
-@dataclass
-class CaseStarted(ExecutionEvent):
-    """Emitted when a test case begins execution."""
-
-    case_id: int = 0
-    name: str = ""
-    total_steps: int = 0
-
-
-@dataclass
-class StepStarted(ExecutionEvent):
-    """Emitted when a step begins execution."""
-
-    case_id: int = 0
-    step_order: int = 0
-    step_type: Literal["api", "ui"] = "api"
-    description: str = ""
-
-
-@dataclass
-class StepCompleted(ExecutionEvent):
-    """Emitted when a step completes (pass, fail, broken, or skipped)."""
-
-    case_id: int = 0
-    step_order: int = 0
-    status: Literal["passed", "failed", "broken", "skipped"] = "passed"
-    duration_ms: float = 0.0
-    message: str = ""
-    screenshot_path: str | None = None
-
-
-@dataclass
-class CaseCompleted(ExecutionEvent):
-    """Emitted when a test case finishes execution."""
-
-    case_id: int = 0
-    status: Literal["passed", "failed", "broken"] = "passed"
-    duration_ms: float = 0.0
-    summary: dict[str, int] = field(default_factory=dict)
 
 
 async def execute_plan(
@@ -66,37 +23,48 @@ async def execute_plan(
     cases: list[dict[str, Any]],
     env_vars: dict[str, Any],
     config: dict[str, Any] | None = None,
+    sinks: list[EventSink] | None = None,
 ) -> AsyncIterator[ExecutionEvent]:
     """Execute a test plan, yielding events for each step/case.
 
     Platform calls:
         async for event in execute_plan(...):
             # write to DB, push websocket, write allure
+
+    sinks: Optional list of EventSink adapters notified at lifecycle points.
     """
     http_executor = HttpExecutor()
     browser_pool = BrowserPool()
     runner = StepRunner(http_executor=http_executor, browser_pool=browser_pool)
     runner.context.env_vars = env_vars
 
+    async def _notify(fn_name: str, event: ExecutionEvent) -> None:
+        if sinks:
+            for sink in sinks:
+                with contextlib.suppress(Exception):
+                    await getattr(sink, fn_name)(event)
+
     try:
+        await browser_pool.start()
         for case in cases:
             case_id = case.get("id", 0)
             name = case.get("name", "")
             steps = case.get("steps", [])
             variables = case.get("variables", {})
 
-            # Reset case/step scope for each case
             runner.context.case_vars = dict(variables)
             runner.context.step_vars = {}
 
             start = time.perf_counter()
 
-            yield CaseStarted(
+            case_started = CaseStarted(
                 execution_id=execution_id,
                 case_id=case_id,
                 name=name,
                 total_steps=len(steps),
             )
+            yield case_started
+            await _notify("on_case_started", case_started)
 
             step_results: list[ExecutionEvent] = []
             async for event in runner.run_steps(steps):
@@ -104,6 +72,12 @@ async def execute_plan(
                 event.case_id = case_id
                 step_results.append(event)
                 yield event
+                if isinstance(event, StepStarted):
+                    await _notify("on_step_started", event)
+                elif isinstance(event, StepCompleted):
+                    await _notify("on_step_completed", event)
+
+            await runner.finish_case()
 
             elapsed = (time.perf_counter() - start) * 1000.0
 
@@ -125,12 +99,15 @@ async def execute_plan(
                 "broken": sum(1 for e in completed if e.status == "broken"),
             }
 
-            yield CaseCompleted(
+            case_completed = CaseCompleted(
                 execution_id=execution_id,
                 case_id=case_id,
                 status=status,
                 duration_ms=elapsed,
                 summary=summary,
             )
+            yield case_completed
+            await _notify("on_case_completed", case_completed)
     finally:
+        await browser_pool.stop()
         await http_executor.close()

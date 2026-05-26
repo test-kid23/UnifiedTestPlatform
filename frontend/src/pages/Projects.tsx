@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Card, Row, Col, Button, Typography, App, Spin, Modal, Form, Input } from "antd";
 import { PlusOutlined, FolderOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
+import { useIntl, FormattedMessage } from "react-intl";
 import { listProjects, createProject, type ProjectResponse } from "../api/projects";
 
 const { Title, Text, Paragraph } = Typography;
@@ -14,6 +15,7 @@ export default function Projects() {
   const [form] = Form.useForm();
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const intl = useIntl();
 
   useEffect(() => {
     loadProjects();
@@ -24,7 +26,7 @@ export default function Projects() {
       const data = await listProjects();
       setProjects(data);
     } catch {
-      message.error("加载项目列表失败");
+      message.error(intl.formatMessage({ id: "common.networkError" }));
     } finally {
       setLoading(false);
     }
@@ -34,12 +36,12 @@ export default function Projects() {
     setSubmitting(true);
     try {
       const project = await createProject(values);
-      message.success("项目创建成功");
+      message.success(intl.formatMessage({ id: "common.operationSuccess" }));
       setModalOpen(false);
       form.resetFields();
       navigate(`/${project.id}/cases`);
     } catch {
-      message.error("创建项目失败");
+      message.error(intl.formatMessage({ id: "common.operationFailed" }));
     } finally {
       setSubmitting(false);
     }
@@ -58,16 +60,16 @@ export default function Projects() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
         <Title level={4} style={{ margin: 0 }}>项目列表</Title>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
-          新建项目
+          <FormattedMessage id="project.create" />
         </Button>
       </div>
 
       {projects.length === 0 ? (
         <Card style={{ textAlign: "center", padding: 60 }}>
           <FolderOutlined style={{ fontSize: 48, color: "#ccc", marginBottom: 16 }} />
-          <Paragraph type="secondary">暂无项目，点击上方按钮创建第一个项目</Paragraph>
+          <Paragraph type="secondary"><FormattedMessage id="project.noData" /></Paragraph>
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setModalOpen(true)}>
-            新建项目
+            <FormattedMessage id="project.create" />
           </Button>
         </Card>
       ) : (
@@ -88,7 +90,7 @@ export default function Projects() {
       )}
 
       <Modal
-        title="新建项目"
+        title={intl.formatMessage({ id: "project.create" })}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         footer={null}
@@ -97,20 +99,20 @@ export default function Projects() {
         <Form form={form} layout="vertical" onFinish={handleCreate}>
           <Form.Item
             name="name"
-            label="项目名称"
+            label={intl.formatMessage({ id: "project.name" })}
             rules={[{ required: true, message: "请输入项目名称" }]}
           >
-            <Input placeholder="例如：淘宝网测试" maxLength={100} />
+            <Input placeholder={intl.formatMessage({ id: "project.namePlaceholder" })} maxLength={100} />
           </Form.Item>
-          <Form.Item name="description" label="项目描述">
+          <Form.Item name="description" label={intl.formatMessage({ id: "project.description" })}>
             <Input.TextArea placeholder="可选，简要描述项目用途" rows={3} />
           </Form.Item>
           <Form.Item style={{ marginBottom: 0, textAlign: "right" }}>
             <Button onClick={() => setModalOpen(false)} style={{ marginRight: 8 }}>
-              取消
+              <FormattedMessage id="common.cancel" />
             </Button>
             <Button type="primary" htmlType="submit" loading={submitting}>
-              创建
+              <FormattedMessage id="common.create" />
             </Button>
           </Form.Item>
         </Form>

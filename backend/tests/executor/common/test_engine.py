@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.executor.common.engine import (
+from app.executor.common.engine import execute_plan
+from app.executor.common.events import (
     CaseCompleted,
     CaseStarted,
     ExecutionEvent,
     StepCompleted,
     StepStarted,
-    execute_plan,
 )
 
 
@@ -118,10 +118,17 @@ class TestExecutePlan:
             }
         ]
 
-        with patch("app.executor.common.engine.StepRunner") as mock_cls:
+        with (
+            patch("app.executor.common.engine.StepRunner") as mock_cls,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
             mock_runner = mock_cls.return_value
             mock_runner.run_steps.return_value = _event_stream()
             mock_runner.context = MagicMock()
+            mock_runner.finish_case = AsyncMock()
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
 
             events = [e async for e in execute_plan(1, cases, {})]
 
@@ -136,8 +143,84 @@ class TestExecutePlan:
     @pytest.mark.asyncio
     async def test_empty_cases_yields_nothing(self) -> None:
         """execute_plan with an empty cases list yields no events."""
-        events = [e async for e in execute_plan(1, [], {})]
+        with patch("app.executor.common.engine.BrowserPool") as mock_pool_cls:
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
+            events = [e async for e in execute_plan(1, [], {})]
         assert len(events) == 0
+
+    @pytest.mark.asyncio
+    async def test_browser_pool_start_and_stop_managed_by_engine(self) -> None:
+        """Engine must start() BrowserPool before execution and stop() it in finally."""
+        cases = [
+            {
+                "id": 1,
+                "name": "Login",
+                "type": "api",
+                "steps": [
+                    {"type": "api", "request": {"method": "POST", "url": "/login"}}
+                ],
+            }
+        ]
+
+        with (
+            patch("app.executor.common.engine.StepRunner") as mock_runner_cls,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
+            mock_runner = mock_runner_cls.return_value
+            mock_runner.run_steps.return_value = _event_stream()
+            mock_runner.context = MagicMock()
+            mock_runner.finish_case = AsyncMock()
+
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
+
+            events = [e async for e in execute_plan(1, cases, {})]
+
+            # BrowserPool lifecycle must be managed
+            mock_pool.start.assert_called_once()
+            mock_pool.stop.assert_called_once()
+
+        assert len(events) >= 2  # CaseStarted + CaseCompleted
+
+    @pytest.mark.asyncio
+    async def test_finish_case_called_between_cases(self) -> None:
+        """Engine must call runner.finish_case() after each case's steps complete."""
+        cases = [
+            {
+                "id": 1,
+                "name": "Case 1",
+                "type": "api",
+                "steps": [{"type": "api", "request": {"method": "GET", "url": "/1"}}],
+            },
+            {
+                "id": 2,
+                "name": "Case 2",
+                "type": "api",
+                "steps": [{"type": "api", "request": {"method": "GET", "url": "/2"}}],
+            },
+        ]
+
+        with (
+            patch("app.executor.common.engine.StepRunner") as mock_runner_cls,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
+            mock_runner = mock_runner_cls.return_value
+            mock_runner.run_steps.return_value = _event_stream()
+            mock_runner.context = MagicMock()
+            mock_runner.finish_case = AsyncMock()
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
+
+            events = [e async for e in execute_plan(1, cases, {})]
+
+            # finish_case must be called once per case
+            assert mock_runner.finish_case.call_count == 2
+
+        assert len(events) >= 4  # 2 × (CaseStarted + CaseCompleted)
 
     @pytest.mark.asyncio
     async def test_one_api_case_full_lifecycle(self) -> None:
@@ -153,7 +236,6 @@ class TestExecutePlan:
             }
         ]
 
-        # Events that StepRunner.run_steps will yield (execution_id/case_id=0, patched by engine)
         step_started = StepStarted(
             execution_id=0, case_id=0, step_order=1,
             step_type="api", description="POST /login",
@@ -163,10 +245,17 @@ class TestExecutePlan:
             status="passed", duration_ms=100.0, message="200 OK",
         )
 
-        with patch("app.executor.common.engine.StepRunner") as mock_cls:
+        with (
+            patch("app.executor.common.engine.StepRunner") as mock_cls,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
             mock_runner = mock_cls.return_value
             mock_runner.run_steps.return_value = _event_stream(step_started, step_completed)
             mock_runner.context = MagicMock()
+            mock_runner.finish_case = AsyncMock()
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
 
             events = [e async for e in execute_plan(1, cases, {})]
 

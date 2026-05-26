@@ -5,14 +5,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from httpx import AsyncClient
 
-from app.recorder.proxy_server import RecorderBrowser
-from app.recorder.ws_manager import WebSocketManager
-
 
 async def _register_and_login(
     client: AsyncClient, username: str, email: str
 ) -> str:
-    """Helper: register a user and return an access token."""
     payload = {
         "username": username,
         "email": email,
@@ -24,7 +20,6 @@ async def _register_and_login(
 
 
 async def _create_project(client: AsyncClient, token: str) -> int:
-    """Helper: create a project and return its ID."""
     headers = {"Authorization": f"Bearer {token}"}
     payload = {"name": "Recorder Test Project", "description": "For recorder testing"}
     response = await client.post("/api/v1/projects", json=payload, headers=headers)
@@ -33,7 +28,7 @@ async def _create_project(client: AsyncClient, token: str) -> int:
 
 
 class TestRecorderAPI:
-    """Recorder API integration tests."""
+    """Recorder API integration tests with SessionManager mocking."""
 
     @pytest.mark.asyncio
     async def test_recorder_status_returns_not_recording(self, client: AsyncClient) -> None:
@@ -61,8 +56,9 @@ class TestRecorderAPI:
         project_id = await _create_project(client, token)
         headers = {"Authorization": f"Bearer {token}"}
 
-        # Mock the browser start to avoid launching a real browser in tests
-        with patch.object(RecorderBrowser, "start", new_callable=AsyncMock) as mock_start:
+        with patch(
+            "app.recorder.session.RecorderBrowser.start", new_callable=AsyncMock
+        ) as mock_start:
             mock_start.return_value = None
 
             payload = {"url": "https://example.com"}
@@ -87,9 +83,11 @@ class TestRecorderAPI:
         project_id = await _create_project(client, token)
         headers = {"Authorization": f"Bearer {token}"}
 
-        # Mock both start and stop
-        with patch.object(RecorderBrowser, "start", new_callable=AsyncMock) as mock_start, \
-             patch.object(RecorderBrowser, "stop", new_callable=AsyncMock) as mock_stop:
+        with patch(
+            "app.recorder.session.RecorderBrowser.start", new_callable=AsyncMock
+        ) as mock_start, patch(
+            "app.recorder.session.RecorderBrowser.stop", new_callable=AsyncMock
+        ) as mock_stop:
             mock_start.return_value = None
             mock_stop.return_value = [
                 {"action": "click", "selector": "#btn", "value": ""}
@@ -116,7 +114,6 @@ class TestRecorderAPI:
     @pytest.mark.asyncio
     async def test_recorder_requires_auth(self, client: AsyncClient) -> None:
         """Recorder endpoints require authentication."""
-        # No auth header
         response = await client.get("/api/v1/projects/1/recorder/status")
         assert response.status_code == 401
 
@@ -126,29 +123,95 @@ class TestRecorderAPI:
         )
         assert response.status_code == 401
 
+    @pytest.mark.asyncio
+    async def test_sessions_are_isolated_by_project(self, client: AsyncClient) -> None:
+        """Different projects get different recording sessions."""
+        token = await _register_and_login(
+            client, "session_iso_user", "session_iso@example.com"
+        )
+        p1 = await _create_project(client, token)
+        # Create second project
+        headers = {"Authorization": f"Bearer {token}"}
+        resp = await client.post(
+            "/api/v1/projects", json={"name": "Session Iso P2"}, headers=headers
+        )
+        p2 = int(resp.json()["data"]["id"])
 
-class TestWebSocketManagerSingleton:
-    """Test the WebSocket manager is properly shared across the app."""
+        with patch(
+            "app.recorder.session.RecorderBrowser.start", new_callable=AsyncMock
+        ) as mock_start, patch(
+            "app.recorder.session.RecorderBrowser.stop", new_callable=AsyncMock
+        ) as mock_stop:
+            mock_start.return_value = None
+            mock_stop.return_value = []
+
+            # Start recording in project 1
+            await client.post(
+                f"/api/v1/projects/{p1}/recorder/start",
+                json={"url": "https://p1.example.com"},
+                headers=headers,
+            )
+
+            # Project 2 status should not show recording from project 1
+            resp = await client.get(
+                f"/api/v1/projects/{p2}/recorder/status", headers=headers
+            )
+            assert resp.json()["data"]["is_recording"] is False
+
+            # Project 1 status should show recording
+            resp = await client.get(
+                f"/api/v1/projects/{p1}/recorder/status", headers=headers
+            )
+            assert resp.json()["data"]["is_recording"] is True
+
+
+class TestWebSocketManagerProperties:
+    """Test the WebSocket manager has expected properties."""
 
     def test_ws_manager_has_expected_properties(self) -> None:
+        from app.recorder.ws_manager import WebSocketManager
         mgr = WebSocketManager()
         assert hasattr(mgr, "is_recording")
         assert hasattr(mgr, "connections")
-        assert hasattr(mgr, "proxy_port")
         assert callable(mgr.connect)
         assert callable(mgr.disconnect)
         assert callable(mgr.broadcast)
 
 
-class TestRecorderBrowserInit:
+class TestRecorderBrowserProperties:
     """Test RecorderBrowser initialization and state."""
 
     def test_browser_has_expected_properties(self) -> None:
+        from app.recorder.proxy_server import RecorderBrowser
         browser = RecorderBrowser()
         assert hasattr(browser, "_pw")
         assert hasattr(browser, "_browser")
-        assert hasattr(browser, "_context")
-        assert hasattr(browser, "_page")
         assert callable(browser.start)
         assert callable(browser.stop)
         assert callable(browser.get_steps)
+
+
+class TestSessionManager:
+    """Test the SessionManager itself."""
+
+    def test_get_or_create_returns_same_session(self) -> None:
+        from app.recorder.session import SessionManager
+        mgr = SessionManager()
+        s1 = mgr.get_or_create(1)
+        s2 = mgr.get_or_create(1)
+        assert s1 is s2
+
+    def test_different_projects_get_different_sessions(self) -> None:
+        from app.recorder.session import SessionManager
+        mgr = SessionManager()
+        s1 = mgr.get_or_create(1)
+        s2 = mgr.get_or_create(2)
+        assert s1 is not s2
+
+    def test_remove_cleans_up(self) -> None:
+        from app.recorder.session import SessionManager
+        mgr = SessionManager()
+        mgr.get_or_create(1)
+        assert mgr.get(1) is not None
+        mgr.remove(1)
+        assert mgr.get(1) is None

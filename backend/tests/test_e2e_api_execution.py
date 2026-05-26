@@ -8,16 +8,17 @@ HttpExecutor, and validator resolution are all exercised with real code.
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import respx
 
-from app.executor.common.engine import (
+from app.executor.common.engine import execute_plan
+from app.executor.common.events import (
     CaseCompleted,
     CaseStarted,
     StepCompleted,
     StepStarted,
-    execute_plan,
 )
 from app.executor.common.loader import CaseDef, load_case
 
@@ -91,11 +92,17 @@ class TestE2EApiExecution:
         case = load_case(LOGIN_CASE_YAML)
         case_dict = _case_def_to_engine_dict(case)
 
-        with respx.mock as mock:
+        with (
+            respx.mock as mock,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
             mock.post("https://example.com/api/login").respond(
                 status_code=200,
                 json={"code": 0, "data": {"token": "abc123"}},
             )
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
 
             events = [e async for e in execute_plan(1, [case_dict], {})]
 
@@ -144,11 +151,17 @@ validators:
         case = load_case(yaml_text)
         case_dict = _case_def_to_engine_dict(case)
 
-        with respx.mock as mock:
+        with (
+            respx.mock as mock,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
             mock.get("https://example.com/api/data").respond(
                 status_code=200,
                 json={"result": "ok"},
             )
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
 
             events = [e async for e in execute_plan(1, [case_dict], {})]
 
@@ -192,11 +205,17 @@ validators:
         case = load_case(yaml_text)
         case_dict = _case_def_to_engine_dict(case)
 
-        with respx.mock as mock:
+        with (
+            respx.mock as mock,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
             mock.post("https://example.com/api/login").respond(
                 status_code=200,
                 json={"code": 0, "data": {"token": "secret-token-456"}},
             )
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
 
             events = [e async for e in execute_plan(1, [case_dict], {})]
 

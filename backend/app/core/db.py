@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
-from app.models.base import Base  # noqa: F401  # re-exported for convenience
+from app.models.base import Base  # re-exported for convenience
 
 __all__ = ["engine", "AsyncSessionLocal", "get_db", "Base"]
 
@@ -12,8 +12,8 @@ settings = get_settings()
 engine = create_async_engine(
     settings.database_url,
     echo=False,
-    pool_size=10,
-    max_overflow=20,
+    pool_size=20,
+    max_overflow=40,
     pool_recycle=3600,
     pool_pre_ping=False,
 )

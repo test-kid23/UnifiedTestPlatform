@@ -1,19 +1,26 @@
 # Python
 __pycache__/
 *.pyc
+*.pyo
 .venv/
 venv/
 *.egg-info/
 dist/
+build/
+*.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Node
 node_modules/
-dist/
+.vite/
 
 # IDE (share project settings, ignore personal)
 .idea/
 .vscode/*.code-snippets
 .vscode/keybindings.json
+.vscode/settings.json
 *.swp
 
 # Env
@@ -27,10 +34,30 @@ dist/
 
 # Reports
 allure-reports/
+allure-results/
+
+# Coverage
+htmlcov/
+.coverage
+coverage.xml
+
+# Logs
+*.log
+logs/
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Superpowers
+# Claude / Agent
+.claude/
 .superpowers/
+.claude-code/
+
+# Temp
+tmp/
+temp/
+*.tmp
+*.patch
+
+docs/

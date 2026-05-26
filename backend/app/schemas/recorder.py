@@ -26,3 +26,4 @@ class RecorderStopResponse(BaseModel):
 
     steps: list[dict[str, Any]] = Field(default_factory=list)
     yaml_content: str | None = None
+    created_case_id: int | None = None

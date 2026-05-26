@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.executor.common.engine import StepCompleted, StepStarted
+from app.executor.common.events import StepCompleted, StepStarted
 from app.executor.common.step_runner import StepRunner
 
 

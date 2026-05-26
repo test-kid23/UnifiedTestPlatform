@@ -50,11 +50,17 @@ def run_case(
             typer.echo("Some assertions failed.", err=True)
             raise typer.Exit(code=1)
 
-    # UI / mixed type: P1
+    # UI / mixed type: P1 — exit with error instead of silent skip
     elif case_def.type in ("ui", "mixed"):
-        typer.echo("UI/mixed case execution not yet implemented (P1)")
+        typer.echo(
+            "Error: UI/mixed case execution is not yet supported in CLI mode. "
+            "Use the web UI runner instead.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
     else:
-        typer.echo("Nothing to execute.", err=True)
+        typer.echo(f"Error: Unknown case type '{case_def.type}' or missing request definition", err=True)
+        raise typer.Exit(code=1)
 
 
 async def _run_api_case(case_def: CaseDef, ctx: ExecutionContext) -> bool:
@@ -106,3 +112,96 @@ async def _run_api_case(case_def: CaseDef, ctx: ExecutionContext) -> bool:
             all_passed = False
 
     return all_passed
+
+
+@app.command(name="suite")
+def run_suite(
+    suite_path: str = typer.Argument(..., help="Path to directory containing YAML cases"),
+    env: str = typer.Option("dev", "--env", "-e", help="Environment name (for env vars)"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show full output for each case"),
+) -> None:
+    """Run all YAML test cases in a directory (Standalone mode).
+
+    Example:
+        pscli run suite cases/api/smoke/ --env staging -v
+    """
+    import glob
+    import os
+
+    pattern = os.path.join(suite_path, "*.yaml")  # noqa: PTH118
+    files = sorted(glob.glob(pattern))  # noqa: PTH207
+    if not files:
+        typer.echo(f"No YAML files found in: {suite_path}", err=True)
+        raise typer.Exit(code=1)
+
+    passed = failed = 0
+    for f in files:
+        name = Path(f).stem
+        try:
+            run_case(case_path=f, env=env)
+            passed += 1
+            if verbose:
+                typer.echo(f"  [PASS] {name}")
+        except typer.Exit:
+            failed += 1
+            typer.echo(f"  [FAIL] {name}")
+
+    typer.echo(f"\n--- Suite Results: {passed} passed, {failed} failed ---")
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@app.command(name="plan")
+def run_plan(
+    plan_path: str = typer.Argument(..., help="Path to YAML plan file listing case files"),
+    env: str = typer.Option("dev", "--env", "-e", help="Environment name (for env vars)"),
+    verbose: bool = typer.Option(False, "--verbose", "-v", help="Show full output for each case"),
+) -> None:
+    """Run cases listed in a YAML plan file (Standalone mode).
+
+    Plan YAML format:
+        name: Nightly Regression
+        cases:
+          - cases/api/login.yaml
+          - cases/api/search.yaml
+
+    Example:
+        pscli run plan plans/nightly.yaml --env staging -v
+    """
+    yaml_file = Path(plan_path)
+    if not yaml_file.exists():
+        typer.echo(f"Error: File not found: {plan_path}", err=True)
+        raise typer.Exit(code=1)
+
+    import yaml
+
+    try:
+        plan = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
+    except yaml.YAMLError as e:
+        typer.echo(f"Error parsing plan YAML: {e}", err=True)
+        raise typer.Exit(code=1) from e
+
+    if not isinstance(plan, dict) or "cases" not in plan:
+        typer.echo("Error: Plan must be a YAML mapping with a 'cases' list", err=True)
+        raise typer.Exit(code=1)
+
+    case_files = plan["cases"]
+    typer.echo(f"\nPlan: {plan.get('name', plan_path)}")
+    typer.echo(f"Cases: {len(case_files)}")
+    typer.echo("")
+
+    plan_dir = yaml_file.parent
+    passed = failed = 0
+    for case_rel in case_files:
+        case_path = str(plan_dir / case_rel)
+        try:
+            run_case(case_path=case_path, env=env)
+            passed += 1
+            if verbose:
+                typer.echo(f"  [PASS] {Path(case_rel).stem}")
+        except typer.Exit:
+            failed += 1
+
+    typer.echo(f"\n--- Plan Results: {passed} passed, {failed} failed ---")
+    if failed:
+        raise typer.Exit(code=1)

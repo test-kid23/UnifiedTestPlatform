@@ -1,6 +1,5 @@
 """Tests for RecorderBrowser — Playwright native browser recording."""
 
-import pytest
 
 from app.recorder.proxy_server import RECORDING_JS, RecorderBrowser
 

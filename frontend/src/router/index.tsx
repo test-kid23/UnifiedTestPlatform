@@ -57,6 +57,55 @@ export const router = createBrowserRouter([
           return { Component: RecordPage };
         },
       },
+      {
+        path: ":ns/env-vars",
+        lazy: async () => {
+          const { default: EnvVars } = await import("../pages/EnvVars");
+          return { Component: EnvVars };
+        },
+      },
+      {
+        path: ":ns/plans",
+        lazy: async () => {
+          const { default: PlanList } = await import("../pages/PlanList");
+          return { Component: PlanList };
+        },
+      },
+      {
+        path: ":ns/executions",
+        lazy: async () => {
+          const { default: ExecutionList } = await import("../pages/ExecutionList");
+          return { Component: ExecutionList };
+        },
+      },
+      {
+        path: ":ns/reports/:id",
+        lazy: async () => {
+          const { default: ReportPreview } = await import("../pages/ReportPreview");
+          return { Component: ReportPreview };
+        },
+      },
+      {
+        path: ":ns/dashboard",
+        lazy: async () => {
+          const { default: Dashboard } = await import("../pages/Dashboard");
+          return { Component: Dashboard };
+        },
+      },
+      {
+        path: ":ns/data-files",
+        lazy: async () => {
+          const { default: DataFiles } = await import("../pages/DataFiles");
+          return { Component: DataFiles };
+        },
+      },
+      {
+        path: ":ns/audit-logs",
+        lazy: async () => {
+          const { default: AuditLog } = await import("../pages/AuditLog");
+          return { Component: AuditLog };
+        },
+      },
     ],
   },
   {

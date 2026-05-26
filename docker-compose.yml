@@ -18,5 +18,31 @@ services:
       timeout: 3s
       retries: 10
 
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      - UTP_DB_HOST=mysql
+      - UTP_DB_PORT=3306
+      - UTP_DB_USER=utp
+      - UTP_DB_PASSWORD=utp123
+      - UTP_DB_NAME=utp
+      - UTP_JWT_SECRET_KEY=${UTP_JWT_SECRET_KEY:-change-me-in-production}
+      - UTP_ALLOWED_ORIGINS=["http://localhost","http://localhost:5173"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - allure_data:/allure-reports
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
 volumes:
   mysql_data:
+  allure_data:

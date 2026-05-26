@@ -10,6 +10,7 @@ import {
 } from "antd";
 import { UserOutlined, LockOutlined, MailOutlined } from "@ant-design/icons";
 import { useNavigate } from "react-router-dom";
+import { useIntl, FormattedMessage } from "react-intl";
 import { useAuthStore } from "../stores/useAuthStore";
 
 const { Title } = Typography;
@@ -23,14 +24,15 @@ export default function Login() {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const { login, register, loading } = useAuthStore();
+  const intl = useIntl();
 
   const handleLogin = async (values: { username: string; password: string }) => {
     try {
       await login(values.username, values.password);
-      message.success("登录成功");
+      message.success(intl.formatMessage({ id: "login.success" }));
       navigate("/projects", { replace: true });
     } catch {
-      message.error("登录失败，请检查用户名和密码");
+      message.error(intl.formatMessage({ id: "login.failed" }));
     }
   };
 
@@ -41,17 +43,17 @@ export default function Login() {
   }) => {
     try {
       await register(values.username, values.email, values.password);
-      message.success("注册成功");
+      message.success(intl.formatMessage({ id: "login.registerSuccess" }));
       navigate("/projects", { replace: true });
     } catch {
-      message.error("注册失败，请重试");
+      message.error(intl.formatMessage({ id: "login.failed" }));
     }
   };
 
   const tabItems = [
     {
       key: "login",
-      label: "登录",
+      label: intl.formatMessage({ id: "login.title" }),
       children: (
         <Form
           form={loginForm}
@@ -61,19 +63,19 @@ export default function Login() {
         >
           <Form.Item
             name="username"
-            rules={[{ required: true, message: "请输入用户名" }]}
+            rules={[{ required: true, message: intl.formatMessage({ id: "login.usernamePlaceholder" }) }]}
           >
-            <Input prefix={<UserOutlined />} placeholder="用户名" />
+            <Input prefix={<UserOutlined />} placeholder={intl.formatMessage({ id: "login.username" })} />
           </Form.Item>
           <Form.Item
             name="password"
-            rules={[{ required: true, message: "请输入密码" }]}
+            rules={[{ required: true, message: intl.formatMessage({ id: "login.passwordPlaceholder" }) }]}
           >
-            <Input.Password prefix={<LockOutlined />} placeholder="密码" />
+            <Input.Password prefix={<LockOutlined />} placeholder={intl.formatMessage({ id: "login.password" })} />
           </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={loading} block>
-              登录
+              <FormattedMessage id="login.submit" />
             </Button>
           </Form.Item>
         </Form>
@@ -81,7 +83,7 @@ export default function Login() {
     },
     {
       key: "register",
-      label: "注册",
+      label: intl.formatMessage({ id: "login.register" }),
       children: (
         <Form
           form={registerForm}
@@ -91,28 +93,28 @@ export default function Login() {
         >
           <Form.Item
             name="username"
-            rules={[{ required: true, message: "请输入用户名" }]}
+            rules={[{ required: true, message: intl.formatMessage({ id: "login.usernamePlaceholder" }) }]}
           >
-            <Input prefix={<UserOutlined />} placeholder="用户名" />
+            <Input prefix={<UserOutlined />} placeholder={intl.formatMessage({ id: "login.username" })} />
           </Form.Item>
           <Form.Item
             name="email"
             rules={[
-              { required: true, message: "请输入邮箱" },
-              { type: "email", message: "请输入有效的邮箱地址" },
+              { required: true, message: intl.formatMessage({ id: "login.emailPlaceholder" }) },
+              { type: "email", message: intl.formatMessage({ id: "login.emailPlaceholder" }) },
             ]}
           >
-            <Input prefix={<MailOutlined />} placeholder="邮箱" />
+            <Input prefix={<MailOutlined />} placeholder={intl.formatMessage({ id: "login.email" })} />
           </Form.Item>
           <Form.Item
             name="password"
-            rules={[{ required: true, min: 6, message: "密码至少6个字符" }]}
+            rules={[{ required: true, min: 6, message: intl.formatMessage({ id: "login.passwordPlaceholder" }) }]}
           >
-            <Input.Password prefix={<LockOutlined />} placeholder="密码" />
+            <Input.Password prefix={<LockOutlined />} placeholder={intl.formatMessage({ id: "login.password" })} />
           </Form.Item>
           <Form.Item>
             <Button type="primary" htmlType="submit" loading={loading} block>
-              注册
+              <FormattedMessage id="login.registerSubmit" />
             </Button>
           </Form.Item>
         </Form>
@@ -131,7 +133,7 @@ export default function Login() {
             color: "#1A1A2E",
           }}
         >
-          统一测试平台
+          <FormattedMessage id="app.title" />
         </Title>
         <Tabs
           activeKey={activeTab}

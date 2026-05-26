@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
   Input,
   Select,
@@ -9,6 +9,9 @@ import {
   Divider,
   App,
   Typography,
+  Drawer,
+  Timeline,
+  Spin,
 } from "antd";
 import {
   ArrowLeftOutlined,
@@ -18,10 +21,14 @@ import {
   ChromeOutlined,
   MergeCellsOutlined,
   FileTextOutlined,
+  HistoryOutlined,
+  RollbackOutlined,
 } from "@ant-design/icons";
 import { useNavigate, useParams } from "react-router-dom";
+import { useIntl, FormattedMessage } from "react-intl";
 import { useCaseStore } from "../stores/useCaseStore";
 import YamlEditor from "../components/business/YamlEditor";
+import styles from "./CaseEditor.module.css";
 
 const { Title, Text } = Typography;
 
@@ -88,77 +95,6 @@ steps:
   },
 ];
 
-// ─── Styles ──────────────────────────────────────────────
-
-const containerStyle: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  height: "calc(100vh - 140px)",
-  gap: 0,
-};
-
-const headerStyle: React.CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  marginBottom: 16,
-};
-
-const splitLayoutStyle: React.CSSProperties = {
-  display: "flex",
-  flex: 1,
-  gap: 16,
-  minHeight: 0,
-};
-
-const metaPanelStyle: React.CSSProperties = {
-  width: 300,
-  flexShrink: 0,
-  display: "flex",
-  flexDirection: "column",
-  gap: 16,
-};
-
-const editorPanelStyle: React.CSSProperties = {
-  flex: 1,
-  display: "flex",
-  flexDirection: "column",
-  minWidth: 0,
-  border: "1px solid #f0f0f0",
-  borderRadius: 8,
-  overflow: "hidden",
-};
-
-const editorHeaderStyle: React.CSSProperties = {
-  padding: "8px 16px",
-  background: "#fafafa",
-  borderBottom: "1px solid #f0f0f0",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  fontSize: 13,
-  color: "#595959",
-};
-
-const metaFieldStyle: React.CSSProperties = {
-  display: "flex",
-  flexDirection: "column",
-  gap: 6,
-};
-
-const templateCard = (color: string): React.CSSProperties => ({
-  padding: "10px 12px",
-  border: "1px solid #f0f0f0",
-  borderRadius: 6,
-  cursor: "pointer",
-  transition: "all 0.2s ease",
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
-  fontSize: 13,
-  color: "#595959",
-});
-
 // ─── Component ───────────────────────────────────────────
 
 export default function CaseEditor() {
@@ -166,6 +102,7 @@ export default function CaseEditor() {
   const projectId = Number(ns) || 0;
   const navigate = useNavigate();
   const { message } = App.useApp();
+  const intl = useIntl();
 
   const isNew = !id || id === "new";
   const caseId = isNew ? undefined : Number(id);
@@ -174,25 +111,41 @@ export default function CaseEditor() {
   const fetchCase = useCaseStore((s) => s.fetchCase);
   const saveCase = useCaseStore((s) => s.saveCase);
   const clearCurrentCase = useCaseStore((s) => s.clearCurrentCase);
+  const fetchVersions = useCaseStore((s) => s.fetchVersions);
+  const versions = useCaseStore((s) => s.versions);
+  const versionsLoading = useCaseStore((s) => s.versionsLoading);
 
-  // Form state
-  const [name, setName] = useState("");
-  const [type, setType] = useState<string>("api");
+  // Form state — YAML is the single source of truth for name/type
   const [tagInput, setTagInput] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [yamlContent, setYamlContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const [versionsDrawerOpen, setVersionsDrawerOpen] = useState(false);
 
-  // Sync YAML type field when dropdown changes
-  const handleTypeChange = useCallback((newType: string) => {
-    setType(newType);
-    setYamlContent((prev) => prev.replace(/^type:\s*\S+/m, `type: ${newType}`));
+  // name and type are derived from YAML — no separate state, no regex sync
+  const name = useMemo(() => {
+    const match = yamlContent.match(/^name:\s*(.+)/m);
+    return match ? match[1].trim() : "";
+  }, [yamlContent]);
+
+  const type = useMemo(() => {
+    const match = yamlContent.match(/^type:\s*(\S+)/m);
+    return match ? match[1].trim() : "api";
+  }, [yamlContent]);
+
+  // When user edits name in the form, update YAML directly
+  const handleNameChange = useCallback((newName: string) => {
+    setYamlContent((prev) => {
+      if (/^name:/m.test(prev)) {
+        return prev.replace(/^name:\s*.*/m, `name: ${newName}`);
+      }
+      return `name: ${newName}\n${prev}`;
+    });
   }, []);
 
-  // Sync YAML name field when input changes
-  const handleNameChange = useCallback((newName: string) => {
-    setName(newName);
-    setYamlContent((prev) => prev.replace(/^name:\s*.*/m, `name: ${newName}`));
+  // When user selects a different type, update YAML directly
+  const handleTypeChange = useCallback((newType: string) => {
+    setYamlContent((prev) => prev.replace(/^type:\s*\S+/m, `type: ${newType}`));
   }, []);
 
   // Fetch existing case data
@@ -208,8 +161,6 @@ export default function CaseEditor() {
   // Populate form when currentCase loads
   useEffect(() => {
     if (currentCase) {
-      setName(currentCase.name);
-      setType(currentCase.type);
       setTags(
         currentCase.tags
           ? currentCase.tags.split(",").map((t) => t.trim()).filter(Boolean)
@@ -222,13 +173,7 @@ export default function CaseEditor() {
   // Even without currentCase (new mode), set a default yaml
   useEffect(() => {
     if (isNew && !yamlContent) {
-      const defaultYaml = TEMPLATES[0].yaml;
-      setYamlContent(defaultYaml);
-      // Parse default template to set initial form fields
-      const nameMatch = defaultYaml.match(/^name:\s*(.+)/m);
-      const typeMatch = defaultYaml.match(/^type:\s*(.+)/m);
-      if (nameMatch) setName(nameMatch[1].trim());
-      if (typeMatch) setType(typeMatch[1].trim());
+      setYamlContent(TEMPLATES[0].yaml);
     }
   }, [isNew]);
 
@@ -238,11 +183,11 @@ export default function CaseEditor() {
 
   const handleSave = useCallback(async () => {
     if (!name.trim()) {
-      message.warning("请输入用例名称");
+      message.warning(intl.formatMessage({ id: "case.namePlaceholder" }));
       return;
     }
     if (!projectId) {
-      message.error("未找到项目ID，请从项目页面进入");
+      message.error(intl.formatMessage({ id: "case.projectNotFound" }));
       return;
     }
 
@@ -258,19 +203,19 @@ export default function CaseEditor() {
         },
         caseId
       );
-      message.success("保存成功");
+      message.success(intl.formatMessage({ id: "case.saveSuccess" }));
       // Navigate back to case list
       navigate(`/${ns}/cases`);
     } catch (err: any) {
       const detail = err?.response?.data?.detail || err?.message || "未知错误";
-      message.error(`保存失败: ${detail}`);
+      message.error(intl.formatMessage({ id: "case.saveFailed" }) + ": " + detail);
     } finally {
       setSaving(false);
     }
   }, [name, type, yamlContent, tags, projectId, caseId, saveCase, message, isNew, ns, navigate]);
 
   const handleRun = useCallback(() => {
-    message.info("执行功能将在后续版本实现");
+    message.info(intl.formatMessage({ id: "case.runHint" }));
   }, [message]);
 
   const handleTagAdd = useCallback(() => {
@@ -290,18 +235,26 @@ export default function CaseEditor() {
 
   const handleTemplateSelect = useCallback((yaml: string) => {
     setYamlContent(yaml);
-    // Also sync form fields from template
-    const nameMatch = yaml.match(/^name:\s*(.+)/m);
-    const typeMatch = yaml.match(/^type:\s*(.+)/m);
-    if (nameMatch) setName(nameMatch[1].trim());
-    if (typeMatch) setType(typeMatch[1].trim());
-    message.success("模板已加载");
+    message.success(intl.formatMessage({ id: "case.templateLoaded" }));
+  }, [message]);
+
+  const handleOpenVersions = useCallback(() => {
+    if (caseId && projectId) {
+      fetchVersions(projectId, caseId);
+      setVersionsDrawerOpen(true);
+    }
+  }, [caseId, projectId, fetchVersions]);
+
+  const handleRestoreVersion = useCallback((versionYaml: string) => {
+    setYamlContent(versionYaml);
+    setVersionsDrawerOpen(false);
+    message.success(intl.formatMessage({ id: "case.versionRestored" }));
   }, [message]);
 
   return (
-    <div style={containerStyle}>
+    <div className={styles.container}>
       {/* Header */}
-      <div style={headerStyle}>
+      <div className={styles.header}>
         <Space>
           <Button
             type="text"
@@ -309,11 +262,11 @@ export default function CaseEditor() {
             onClick={handleBack}
             style={{ color: "#595959" }}
           >
-            返回列表
+            <FormattedMessage id="case.back" />
           </Button>
           <Divider type="vertical" />
           <Title level={5} style={{ margin: 0, color: "#1A1A2E" }}>
-            {isNew ? "新建用例" : "编辑用例"}
+            {isNew ? <FormattedMessage id="case.newCase" /> : <FormattedMessage id="case.editCase" />}
           </Title>
           {currentCase && (
             <Text type="secondary" style={{ fontSize: 13 }}>
@@ -330,25 +283,30 @@ export default function CaseEditor() {
             loading={saving}
             style={{ background: "#6C5CE7", borderColor: "#6C5CE7" }}
           >
-            保存
+            <FormattedMessage id="case.save" />
           </Button>
           <Button icon={<PlayCircleOutlined />} onClick={handleRun}>
-            运行
+            <FormattedMessage id="case.run" />
           </Button>
+          {!isNew && (
+            <Button icon={<HistoryOutlined />} onClick={handleOpenVersions}>
+              <FormattedMessage id="case.versionHistory" />
+            </Button>
+          )}
         </Space>
       </div>
 
       {/* Split Layout */}
-      <div style={splitLayoutStyle}>
+      <div className={styles.splitLayout}>
         {/* Left: Metadata Panel */}
-        <Card style={metaPanelStyle} styles={{ body: { padding: 16, flex: 1, display: "flex", flexDirection: "column", gap: 16, overflow: "auto" } }}>
+        <Card className={styles.metaPanel} styles={{ body: { padding: 16, flex: 1, display: "flex", flexDirection: "column", gap: 16, overflow: "auto" } }}>
           {/* Name */}
-          <div style={metaFieldStyle}>
-            <Text type="secondary" style={{ fontSize: 12, fontWeight: 500 }}>
-              用例名称
+          <div className={styles.metaField}>
+            <Text type="secondary" className={styles.metaFieldLabel}>
+              <FormattedMessage id="case.name" />
             </Text>
             <Input
-              placeholder="用例名称"
+              placeholder={intl.formatMessage({ id: "case.namePlaceholder" })}
               value={name}
               onChange={(e) => handleNameChange(e.target.value)}
               maxLength={255}
@@ -356,9 +314,9 @@ export default function CaseEditor() {
           </div>
 
           {/* Type */}
-          <div style={metaFieldStyle}>
-            <Text type="secondary" style={{ fontSize: 12, fontWeight: 500 }}>
-              用例类型
+          <div className={styles.metaField}>
+            <Text type="secondary" className={styles.metaFieldLabel}>
+              <FormattedMessage id="case.type" />
             </Text>
             <Select
               value={type}
@@ -377,11 +335,11 @@ export default function CaseEditor() {
           </div>
 
           {/* Tags */}
-          <div style={metaFieldStyle}>
-            <Text type="secondary" style={{ fontSize: 12, fontWeight: 500 }}>
-              标签
+          <div className={styles.metaField}>
+            <Text type="secondary" className={styles.metaFieldLabel}>
+              <FormattedMessage id="case.tags" />
             </Text>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <div className={styles.tagsContainer}>
               {tags.map((tag) => (
                 <Tag
                   key={tag}
@@ -394,7 +352,7 @@ export default function CaseEditor() {
               ))}
             </div>
             <Input
-              placeholder="输入标签后按回车添加"
+              placeholder={intl.formatMessage({ id: "case.tagPlaceholder" })}
               value={tagInput}
               onChange={(e) => setTagInput(e.target.value)}
               onPressEnter={handleTagAdd}
@@ -405,17 +363,15 @@ export default function CaseEditor() {
           <Divider style={{ margin: "8px 0" }} />
 
           {/* Template Library */}
-          <div style={metaFieldStyle}>
-            <Text
-              type="secondary"
-              style={{ fontSize: 12, fontWeight: 500, marginBottom: 4 }}
-            >
-              模板库
+          <div className={styles.metaField}>
+            <Text type="secondary" className={styles.metaFieldLabel}>
+              <FormattedMessage id="case.templateLib" />
             </Text>
             {TEMPLATES.map((tpl, idx) => (
               <div
                 key={idx}
-                style={templateCard(tpl.color)}
+                className={styles.templateCard}
+                style={{ borderColor: undefined }}
                 onClick={() => handleTemplateSelect(tpl.yaml)}
                 onMouseEnter={(e) => {
                   const el = e.currentTarget as HTMLDivElement;
@@ -438,17 +394,17 @@ export default function CaseEditor() {
         </Card>
 
         {/* Right: YAML Editor */}
-        <div style={editorPanelStyle}>
-          <div style={editorHeaderStyle}>
+        <div className={styles.editorPanel}>
+          <div className={styles.editorHeader}>
             <Space size={6}>
               <FileTextOutlined style={{ color: "#6C5CE7" }} />
               <span>YAML</span>
             </Space>
             <Text type="secondary" style={{ fontSize: 11 }}>
-              Ctrl+S 保存
+              {intl.formatMessage({ id: "case.yamlHint" })}
             </Text>
           </div>
-          <div style={{ flex: 1, minHeight: 0 }}>
+          <div className={styles.editorBody}>
             <YamlEditor
               value={yamlContent}
               onChange={setYamlContent}
@@ -458,6 +414,68 @@ export default function CaseEditor() {
           </div>
         </div>
       </div>
+
+      {/* Version History Drawer */}
+      <Drawer
+        title={intl.formatMessage({ id: "case.versionHistory" })}
+        open={versionsDrawerOpen}
+        onClose={() => setVersionsDrawerOpen(false)}
+        width={400}
+      >
+        {versionsLoading ? (
+          <div className={styles.versionsLoading}>
+            <Spin />
+          </div>
+        ) : versions.length === 0 ? (
+          <Text type="secondary"><FormattedMessage id="case.noVersionHistory" /></Text>
+        ) : (
+          <Timeline
+            items={versions.map((v) => ({
+              color: v.version === currentCase?.version ? "green" : "gray",
+              children: (
+                <div className={styles.versionItem}>
+                  <div className={styles.versionHeader}>
+                    <Text strong>
+                      v{v.version}
+                      {v.version === 1 && (
+                        <Tag color="blue" style={{ marginLeft: 6, fontSize: 11 }}><FormattedMessage id="case.initialVersion" /></Tag>
+                      )}
+                    </Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {new Date(v.created_at).toLocaleString()}
+                    </Text>
+                  </div>
+                  <div style={{ marginTop: 4 }}>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {v.name}
+                    </Text>
+                  </div>
+                  <Space size={8} style={{ marginTop: 6 }}>
+                    <Button
+                      size="small"
+                      type="link"
+                      onClick={() => {
+                        setYamlContent(v.yaml_content || "");
+                        setVersionsDrawerOpen(false);
+                      }}
+                    >
+                      <FormattedMessage id="case.viewVersion" />
+                    </Button>
+                    <Button
+                      size="small"
+                      type="link"
+                      icon={<RollbackOutlined />}
+                      onClick={() => handleRestoreVersion(v.yaml_content || "")}
+                    >
+                      <FormattedMessage id="case.restoreVersion" />
+                    </Button>
+                  </Space>
+                </div>
+              ),
+            }))}
+          />
+        )}
+      </Drawer>
     </div>
   );
 }
