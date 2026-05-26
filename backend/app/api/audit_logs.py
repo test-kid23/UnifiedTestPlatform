@@ -19,6 +19,7 @@ async def list_audit_logs(
     db: AsyncSession = Depends(get_db),  # noqa: B008
     resource_type: str | None = None,
     action: str | None = None,
+    user_id: int | None = None,
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
 ) -> dict:
@@ -27,6 +28,7 @@ async def list_audit_logs(
         project_id=project_id,
         resource_type=resource_type,
         action=action,
+        user_id=user_id,
         page=page,
         size=size,
     )

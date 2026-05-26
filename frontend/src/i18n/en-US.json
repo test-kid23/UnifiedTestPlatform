@@ -9,6 +9,7 @@
   "nav.dashboard": "Dashboard",
   "nav.dataFiles": "Data Files",
   "nav.auditLogs": "Audit Logs",
+  "nav.adminUsers": "User Management",
   "app.welcome": "Welcome, {username}",
   "app.currentProject": "Current Project",
   "app.logout": "Logout",
@@ -155,5 +156,17 @@
   "plan.retryN": "Retry {n} time(s)",
   "plan.casesCount": "Cases",
   "case.templateApi": "API Template",
-  "case.templateUi": "UI Template"
+  "case.templateUi": "UI Template",
+  "admin.title": "User Management",
+  "admin.role": "Role",
+  "admin.status": "Status",
+  "admin.editRole": "Edit Role",
+  "admin.disable": "Disable",
+  "admin.enable": "Enable",
+  "admin.disableConfirm": "Disable this user?",
+  "admin.enableConfirm": "Enable this user?",
+  "admin.resetPassword": "Reset Password",
+  "admin.resetPasswordConfirm": "Reset password for {name}?",
+  "admin.newPassword": "New Password",
+  "admin.passwordHint": "Copy the new password now. It cannot be viewed after closing this dialog."
 }

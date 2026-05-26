@@ -892,3 +892,85 @@ recorder.py：封装Playwright codegen进程调用，实时捕获输出行。
 5.组件版本依赖关系
 6.项目集虚拟环境venv
 7.gitignore
+
+---
+
+# Sprint 9: 平台级用户管理
+
+> 日期: 2026-05-25
+> 目标: 补全 User.role 平台级权限，实现用户管理后台
+
+## 背景
+
+`User.role` 字段（`admin` / `user`）在数据库模型中已存在，但代码中零引用。没有 `require_admin` 依赖注入，admin 角色无任何特殊权限。
+
+## 任务列表
+
+### Task 1: 后端 — require_admin 权限依赖
+
+- `backend/app/core/permissions.py` 新增 `require_admin` 依赖注入
+- 校验 `current_user.role != "admin"` 时返回 403
+
+### Task 2: 后端 — AdminService 服务层
+
+新建 `backend/app/services/admin_service.py`：
+
+| 方法 | 说明 |
+|------|------|
+| `list_users(page, size, username, email, role, is_active)` | 分页 + 多条件筛选 |
+| `get_user_detail(user_id)` | 用户信息 + 所属项目列表 |
+| `update_user(user_id, data)` | 修改 role / is_active，写审计日志 |
+| `reset_password(user_id, new_password)` | 哈希新密码，写审计日志 |
+
+新建 `backend/app/schemas/admin.py`
+
+### Task 3: 后端 — Admin API 路由
+
+新建 `backend/app/api/admin.py`，路由前缀 `/api/v1/admin`，全部依赖 `require_admin`：
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/users` | 用户列表（分页 + 筛选） |
+| GET | `/users/{id}` | 用户详情（含所属项目） |
+| PUT | `/users/{id}` | 修改角色、启用/禁用 |
+| POST | `/users/{id}/reset-password` | 重置密码 |
+
+在 `backend/app/main.py` 中注册路由。
+
+### Task 4: 后端 — 审计日志增强
+
+`backend/app/api/audit_logs.py` 新增 `user_id` 查询参数。
+
+### Task 5: 前端 — 用户管理页面
+
+新建 `frontend/src/pages/AdminUsers.tsx`：
+- Ant Design Table：用户名、邮箱、角色（Tag）、状态（Badge）、创建时间、操作
+- 筛选栏：角色下拉、状态下拉、关键词搜索
+- 操作：编辑角色（Modal）、启用/禁用（Popconfirm）、重置密码（Modal）
+- 分页 + i18n
+
+新建 `frontend/src/api/adminUsers.ts`
+
+### Task 6: 前端 — 路由 + 导航
+
+- 路由：`/admin/users`
+- 侧边栏：根据 `currentUser.role === "admin"` 条件渲染
+- i18n：zh-CN / en-US 新增 `admin.*` key
+
+## 质量门禁
+
+```bash
+cd backend && poetry run ruff check .     # 0 new
+cd backend && poetry run mypy app/ tests/  # 0 new
+cd backend && poetry run pytest tests/ -v  # all pass
+cd frontend && npx tsc --noEmit           # 0
+cd frontend && npx vitest run             # all pass
+```
+
+## 浏览器验证
+
+1. admin 登录 → 侧边栏出现"用户管理"
+2. 用户列表加载/分页/筛选正常
+3. 修改角色/禁用用户生效
+4. 重置密码后新密码可登录
+5. 普通 user 无入口且 API 返回 403

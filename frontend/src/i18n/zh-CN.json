@@ -9,6 +9,7 @@
   "nav.dashboard": "仪表盘",
   "nav.dataFiles": "数据文件",
   "nav.auditLogs": "审计日志",
+  "nav.adminUsers": "用户管理",
   "app.welcome": "欢迎, {username}",
   "app.currentProject": "当前项目",
   "app.logout": "退出登录",
@@ -155,5 +156,17 @@
   "plan.retryN": "重试 {n} 次",
   "plan.casesCount": "用例数",
   "case.templateApi": "API 基础模板",
-  "case.templateUi": "UI 基础模板"
+  "case.templateUi": "UI 基础模板",
+  "admin.title": "用户管理",
+  "admin.role": "角色",
+  "admin.status": "状态",
+  "admin.editRole": "编辑角色",
+  "admin.disable": "禁用",
+  "admin.enable": "启用",
+  "admin.disableConfirm": "确定禁用此用户?",
+  "admin.enableConfirm": "确定启用此用户?",
+  "admin.resetPassword": "重置密码",
+  "admin.resetPasswordConfirm": "确定要重置 {name} 的密码吗?",
+  "admin.newPassword": "新密码",
+  "admin.passwordHint": "请立即复制新密码，关闭弹窗后无法再次查看"
 }

@@ -8,6 +8,7 @@ Create Date: 2026-05-25 10:00:00.000000
 
 from collections.abc import Sequence
 
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import text
 
 from alembic import op
@@ -19,7 +20,11 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.drop_index("idx_cases_project_created", table_name="test_cases")
+    conn = op.get_bind()
+    inspector = sa_inspect(conn)
+    existing = [idx["name"] for idx in inspector.get_indexes("test_cases")]
+    if "idx_cases_project_created" in existing:
+        op.drop_index("idx_cases_project_created", table_name="test_cases")
     op.create_index(
         "idx_cases_project_created",
         "test_cases",
@@ -28,7 +33,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("idx_cases_project_created", table_name="test_cases")
+    conn = op.get_bind()
+    inspector = sa_inspect(conn)
+    existing = [idx["name"] for idx in inspector.get_indexes("test_cases")]
+    if "idx_cases_project_created" in existing:
+        op.drop_index("idx_cases_project_created", table_name="test_cases")
     op.create_index(
         "idx_cases_project_created",
         "test_cases",

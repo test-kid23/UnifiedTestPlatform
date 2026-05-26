@@ -106,6 +106,13 @@ export const router = createBrowserRouter([
           return { Component: AuditLog };
         },
       },
+      {
+        path: "admin/users",
+        lazy: async () => {
+          const { default: AdminUsers } = await import("../pages/AdminUsers");
+          return { Component: AdminUsers };
+        },
+      },
     ],
   },
   {

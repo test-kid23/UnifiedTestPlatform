@@ -10,6 +10,7 @@ import {
   FileTextOutlined,
   AuditOutlined,
   GlobalOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import { useNavigate, Outlet, useLocation, Link } from "react-router-dom";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -42,6 +43,7 @@ export default function AppLayout() {
       if (path.includes("/record")) return "/record";
       if (path.includes("/audit-logs")) return "/audit-logs";
     }
+    if (path.includes("/admin/users")) return "/admin/users";
     return "/projects";
   };
 
@@ -91,11 +93,22 @@ export default function AppLayout() {
       icon: <AuditOutlined />,
       label: <FormattedMessage id="nav.auditLogs" />,
     },
+    ...(user?.role === "admin"
+      ? [
+          {
+            key: "/admin/users",
+            icon: <UserOutlined />,
+            label: <FormattedMessage id="nav.adminUsers" />,
+          },
+        ]
+      : []),
   ];
 
   const handleMenuClick = (key: string) => {
     if (key === "/projects") {
       navigate("/projects");
+    } else if (key.startsWith("/admin")) {
+      navigate(key);
     } else if (namespace) {
       navigate(`/${namespace}${key}`);
     } else {

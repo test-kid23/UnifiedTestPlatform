@@ -57,3 +57,15 @@ async def require_owner(
             detail="Owner role required",
         )
     return member
+
+
+async def require_admin(
+    current_user: User = Depends(get_current_user),  # noqa: B008
+) -> User:
+    """Validate the current user has platform-level admin role."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin role required",
+        )
+    return current_user

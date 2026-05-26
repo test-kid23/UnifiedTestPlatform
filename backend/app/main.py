@@ -92,6 +92,8 @@ def create_app() -> FastAPI:
 
     from app.api.auth import router as auth_router
     app.include_router(auth_router)
+    from app.api.admin import router as admin_router
+    app.include_router(admin_router)
     from app.api.projects import project_router, projects_router
     app.include_router(projects_router)
     app.include_router(project_router)
