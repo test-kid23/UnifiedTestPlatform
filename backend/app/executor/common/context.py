@@ -15,17 +15,24 @@ class ExecutionContext:
     case_vars: dict[str, object] = field(default_factory=dict)
     step_vars: dict[str, object] = field(default_factory=dict)
 
+    def _replacer(self, match: re.Match[str]) -> str:
+        key = match.group(1)
+        value = self._lookup(key)
+        if value is None:
+            return str(match.group(0))
+        return str(value)
+
     def resolve(self, template: str) -> str:
-        """替换字符串中的 ${var} 占位符。查找顺序：step → case → plan → env"""
-
-        def _replacer(match: re.Match[str]) -> str:
-            key = match.group(1)
-            value = self._lookup(key)
-            if value is None:
-                return str(match.group(0))
-            return str(value)
-
-        return _VAR_PATTERN.sub(_replacer, template)
+        """替换字符串中的 ${var} 占位符。支持链式引用（最多5轮递归）。
+        查找顺序：step → case → plan → env
+        示例：${base_url} -> ${env.BASE_URL} -> https://api.example.com
+        """
+        result = template
+        for _ in range(5):
+            if not _VAR_PATTERN.search(result):
+                break
+            result = _VAR_PATTERN.sub(self._replacer, result)
+        return result
 
     def resolve_all(self, obj: object) -> object:
         """递归解析字典/列表/字符串中所有的 ${var}"""

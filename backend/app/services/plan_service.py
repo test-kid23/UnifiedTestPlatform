@@ -142,6 +142,22 @@ class PlanService:
             execution.status = "running"
             await session.commit()
 
+            # 从数据库加载该项目环境变量（只查询一次，所有用例共享）
+            from app.models.environment_variable import EnvironmentVariable
+            from app.utils.crypto import decrypt_value
+
+            env_result = await session.execute(
+                select(EnvironmentVariable).where(
+                    EnvironmentVariable.project_id == plan.project_id
+                )
+            )
+            env_vars: dict[str, str] = {}
+            for row in env_result.scalars().all():
+                try:
+                    env_vars[row.key] = decrypt_value(row.value.encode())
+                except Exception:
+                    env_vars[row.key] = row.value  # 解密失败时用原始值兜底
+
             # Load cases from DB
             cases = []
             if plan.case_ids:
@@ -194,7 +210,7 @@ class PlanService:
                     break
 
                 try:
-                    async for event in execute_plan(execution_id, current_cases, {}):
+                    async for event in execute_plan(execution_id, current_cases, env_vars):
                         if isinstance(event, StepStarted):
                             case_name = next(
                                 (c["name"] for c in current_cases if c["id"] == event.case_id),

@@ -303,6 +303,22 @@ class CaseService:
                     "variables": case_def.variables,
                 }
 
+                # 从数据库加载该项目环境变量并解密，注入执行上下文
+                from app.models.environment_variable import EnvironmentVariable
+                from app.utils.crypto import decrypt_value
+
+                env_result = await session.execute(
+                    select(EnvironmentVariable).where(
+                        EnvironmentVariable.project_id == case.project_id
+                    )
+                )
+                env_vars: dict[str, str] = {}
+                for row in env_result.scalars().all():
+                    try:
+                        env_vars[row.key] = decrypt_value(row.value.encode())
+                    except Exception:
+                        env_vars[row.key] = row.value  # 解密失败时用原始值兜底
+
                 from app.executor.common.event_handler import ExecutionEventHandler
 
                 handler = ExecutionEventHandler(
@@ -312,7 +328,7 @@ class CaseService:
 
                 start = time.perf_counter()
                 try:
-                    async for event in execute_plan(execution_id, [case_dict], {}):
+                    async for event in execute_plan(execution_id, [case_dict], env_vars):
                         if isinstance(event, StepStarted):
                             await handler.handle_step_started(event, case.id)
                         elif isinstance(event, StepCompleted):
