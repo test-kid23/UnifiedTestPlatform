@@ -1,5 +1,6 @@
 from app.models.audit_log import AuditLog
 from app.models.base import Base, TimestampMixin
+from app.models.case_collection import CaseCollection
 from app.models.case_version import CaseVersion
 from app.models.data_file import DataFile
 from app.models.environment_variable import EnvironmentVariable
@@ -13,7 +14,7 @@ from app.models.user import User
 
 __all__ = [
     "Base", "TimestampMixin",
-    "AuditLog", "CaseVersion",
+    "AuditLog", "CaseCollection", "CaseVersion",
     "User", "Project", "ProjectMember", "TestCase", "TestPlan",
     "Execution", "EnvironmentVariable", "DataFile", "Tag", "test_case_tags",
 ]

@@ -25,8 +25,8 @@ class HttpExecutor:
         """Return (or lazily create) the shared AsyncClient."""
         if self._client is None:
             self._client = httpx.AsyncClient(
-                http2=True,
                 timeout=httpx.Timeout(30.0),
+                verify=False,  # Support self-signed certificates for internal HTTPS
                 limits=httpx.Limits(
                     max_connections=100,
                     max_keepalive_connections=20,
@@ -35,17 +35,24 @@ class HttpExecutor:
         return self._client
 
     async def execute(
-        self, request_def: RequestDef, context: ExecutionContext
+        self, request_def: RequestDef, context: ExecutionContext,
+        resolved_kwargs: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Execute an HTTP request based on the request definition and context.
 
         Variables in the RequestDef are resolved via the ExecutionContext.
+        If resolved_kwargs is provided (from a prior RequestBuilder.build() call),
+        it is used directly, avoiding a redundant second resolution.
+
         Returns a dict with status_code, headers, body, elapsed_ms,
         request_method, and request_url.
 
         Raises httpx.RequestError for network/timeout errors.
         """
-        kwargs = RequestBuilder.build(request_def, context)
+        kwargs = (
+            resolved_kwargs if resolved_kwargs is not None
+            else RequestBuilder.build(request_def, context)
+        )
         method = kwargs.pop("method")
         url = kwargs.pop("url")
         headers = kwargs.pop("headers")

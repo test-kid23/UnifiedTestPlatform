@@ -16,6 +16,7 @@ import {
   createCase,
   updateCase,
   deleteCase,
+  executeCase,
 } from "../cases";
 
 describe("Case API client", () => {
@@ -108,6 +109,20 @@ describe("Case API client", () => {
       await deleteCase(1, 1);
 
       expect(client.delete).toHaveBeenCalledWith("/projects/1/cases/1");
+    });
+  });
+
+  describe("executeCase", () => {
+    it("calls POST with project id and case id", async () => {
+      vi.mocked(client.post).mockResolvedValueOnce({
+        execution_id: 123,
+        message: "Case execution started",
+      });
+
+      const result = await executeCase(1, 42);
+
+      expect(client.post).toHaveBeenCalledWith("/projects/1/cases/42/execute");
+      expect(result).toEqual({ execution_id: 123, message: "Case execution started" });
     });
   });
 });

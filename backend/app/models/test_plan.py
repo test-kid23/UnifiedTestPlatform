@@ -15,7 +15,7 @@ class TestPlan(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     case_ids_json: Mapped[str] = mapped_column(
-        String(2000), nullable=False, default="[]"
+        Text, nullable=False, default="[]"
     )
     retry_count: Mapped[int] = mapped_column(Integer, default=0)
     cron_expression: Mapped[str | None] = mapped_column(String(100), nullable=True)

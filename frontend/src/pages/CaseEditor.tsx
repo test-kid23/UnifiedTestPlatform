@@ -27,6 +27,7 @@ import {
 import { useNavigate, useParams } from "react-router-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import { useCaseStore } from "../stores/useCaseStore";
+import { executeCase } from "../api/cases";
 import YamlEditor from "../components/business/YamlEditor";
 import styles from "./CaseEditor.module.css";
 
@@ -45,13 +46,14 @@ const TEMPLATES = [
     name: "API 基础模板",
     icon: <ApiOutlined />,
     color: "#6C5CE7",
-    yaml: `name: API 测试用例
+    yaml: `name: "API 测试用例"
 type: api
 description: API 接口测试
 variables:
   base_url: "\${BASE_URL}"
 steps:
-  - step: 发送请求
+  - type: api
+    step: 发送请求
     request:
       method: POST
       url: "\${base_url}/api/endpoint"
@@ -60,11 +62,10 @@ steps:
       json:
         key: value
     extract:
-      token: "\${RESPONSE.token}"
-    assert:
-      - path: "\${STATUS}"
-        operator: eq
-        expect: 200
+      - name: token
+        jsonpath: "$.token"
+    validators:
+      - eq: ["status_code", 200]
 `,
   },
   {
@@ -77,17 +78,21 @@ description: UI 自动化测试
 variables:
   base_url: "\${BASE_URL}"
 steps:
-  - step: 打开页面
+  - type: ui
+    step: 打开页面
     action: navigate
     url: "\${base_url}"
-  - step: 执行操作
+  - type: ui
+    step: 执行操作
     action: fill
     selector: "\${SELECTOR}"
     value: "输入内容"
-  - step: 点击按钮
+  - type: ui
+    step: 点击按钮
     action: click
     selector: "button[type=submit]"
-  - step: 验证结果
+  - type: ui
+    step: 验证结果
     action: assert
     selector: ".result"
     text: "预期内容"
@@ -161,11 +166,7 @@ export default function CaseEditor() {
   // Populate form when currentCase loads
   useEffect(() => {
     if (currentCase) {
-      setTags(
-        currentCase.tags
-          ? currentCase.tags.split(",").map((t) => t.trim()).filter(Boolean)
-          : []
-      );
+      setTags(currentCase.tag_names || []);
       setYamlContent(currentCase.yaml_content || "");
     }
   }, [currentCase]);
@@ -199,7 +200,7 @@ export default function CaseEditor() {
           name: name.trim(),
           type,
           yaml_content: yamlContent,
-          tags: tags.join(",") || undefined,
+          tags: tags.length > 0 ? tags.join(",") : undefined,
         },
         caseId
       );
@@ -214,9 +215,66 @@ export default function CaseEditor() {
     }
   }, [name, type, yamlContent, tags, projectId, caseId, saveCase, message, isNew, ns, navigate]);
 
-  const handleRun = useCallback(() => {
-    message.info(intl.formatMessage({ id: "case.runHint" }));
-  }, [message]);
+  const handleRun = useCallback(async () => {
+    if (!caseId) {
+      message.warning(intl.formatMessage({ id: "case.saveBeforeRun" }));
+      return;
+    }
+    if (!name.trim()) {
+      message.warning(intl.formatMessage({ id: "case.namePlaceholder" }));
+      return;
+    }
+    if (!projectId) {
+      message.error(intl.formatMessage({ id: "case.projectNotFound" }));
+      return;
+    }
+
+    // Auto-save before executing so the backend runs the latest YAML
+    setSaving(true);
+    try {
+      await saveCase(
+        projectId,
+        {
+          name: name.trim(),
+          type,
+          yaml_content: yamlContent,
+          tags: tags.length > 0 ? tags.join(",") : undefined,
+        },
+        caseId
+      );
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail || err?.message || "未知错误";
+      message.error(intl.formatMessage({ id: "case.saveFailed" }) + ": " + detail);
+      setSaving(false);
+      return;
+    }
+    setSaving(false);
+
+    try {
+      const result = await executeCase(projectId, caseId);
+      message.success({
+        content: (
+          <span>
+            {intl.formatMessage({ id: "case.runSuccess" }, { executionId: result.execution_id })}
+            {" "}
+            <a
+              href={`/${ns}/executions/${result.execution_id}`}
+              onClick={(ev) => {
+                ev.preventDefault();
+                navigate(`/${ns}/executions/${result.execution_id}`);
+              }}
+              style={{ textDecoration: "underline", cursor: "pointer" }}
+            >
+              {intl.formatMessage({ id: "execution.viewExecution" })}
+            </a>
+          </span>
+        ),
+      });
+    } catch (err: any) {
+      const detail = err?.response?.data?.detail || err?.message || "Unknown error";
+      message.error(intl.formatMessage({ id: "case.runFailed" }) + ": " + detail);
+    }
+  }, [caseId, projectId, ns, name, type, yamlContent, tags, saveCase, message, intl, navigate]);
 
   const handleTagAdd = useCallback(() => {
     const trimmed = tagInput.trim();

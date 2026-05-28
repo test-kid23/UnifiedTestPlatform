@@ -151,8 +151,8 @@ class TestExecutePlan:
         assert len(events) == 0
 
     @pytest.mark.asyncio
-    async def test_browser_pool_start_and_stop_managed_by_engine(self) -> None:
-        """Engine must start() BrowserPool before execution and stop() it in finally."""
+    async def test_browser_pool_not_started_for_api_only_cases(self) -> None:
+        """BrowserPool must NOT be created when all cases are API-only."""
         cases = [
             {
                 "id": 1,
@@ -179,11 +179,45 @@ class TestExecutePlan:
 
             events = [e async for e in execute_plan(1, cases, {})]
 
-            # BrowserPool lifecycle must be managed
+            # BrowserPool must NOT be created for API-only cases
+            mock_pool.start.assert_not_called()
+            mock_pool.stop.assert_not_called()
+
+        assert len(events) >= 2  # CaseStarted + CaseCompleted
+
+    @pytest.mark.asyncio
+    async def test_browser_pool_started_for_ui_cases(self) -> None:
+        """BrowserPool must be started when cases include UI steps."""
+        cases = [
+            {
+                "id": 1,
+                "name": "UI Test",
+                "type": "ui",
+                "steps": [
+                    {"type": "ui", "action": "navigate", "url": "/login"}
+                ],
+            }
+        ]
+
+        with (
+            patch("app.executor.common.engine.StepRunner") as mock_runner_cls,
+            patch("app.executor.common.engine.BrowserPool") as mock_pool_cls,
+        ):
+            mock_runner = mock_runner_cls.return_value
+            mock_runner.run_steps.return_value = _event_stream()
+            mock_runner.context = MagicMock()
+            mock_runner.finish_case = AsyncMock()
+
+            mock_pool = mock_pool_cls.return_value
+            mock_pool.start = AsyncMock()
+            mock_pool.stop = AsyncMock()
+
+            events = [e async for e in execute_plan(1, cases, {})]
+
             mock_pool.start.assert_called_once()
             mock_pool.stop.assert_called_once()
 
-        assert len(events) >= 2  # CaseStarted + CaseCompleted
+        assert len(events) >= 2
 
     @pytest.mark.asyncio
     async def test_finish_case_called_between_cases(self) -> None:

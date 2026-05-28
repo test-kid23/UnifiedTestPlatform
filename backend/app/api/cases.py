@@ -1,10 +1,14 @@
-from fastapi import APIRouter, Depends, Query
+from typing import Any
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.db import get_db
 from app.core.permissions import get_project_member, require_editor, require_owner
 from app.models.project_member import ProjectMember
+from app.models.tag import Tag
 from app.models.user import User
 from app.schemas.case import CaseCreate, CaseResponse, CaseUpdate, CaseVersionResponse
 from app.schemas.common import APIResponse, PaginatedResponse
@@ -58,7 +62,21 @@ async def create_case(
 ) -> APIResponse[CaseResponse]:
     service = CaseService(db)
     case = await service.create(project_id, current_user.id, req)
-    return APIResponse.ok(data=CaseResponse.model_validate(case))
+    return APIResponse.ok(data=_case_to_response(case))
+
+
+@router.get("/tags", response_model=APIResponse[list[str]])
+async def list_tags(
+    project_id: int,
+    member: ProjectMember = Depends(get_project_member),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> APIResponse[list[str]]:
+    result = await db.execute(
+        select(Tag.name)
+        .where(Tag.project_id == project_id)
+        .order_by(Tag.name)
+    )
+    return APIResponse.ok(data=list(result.scalars().all()))
 
 
 @router.get("/{case_id}", response_model=APIResponse[CaseResponse])
@@ -70,7 +88,7 @@ async def get_case(
 ) -> APIResponse[CaseResponse]:
     service = CaseService(db)
     case = await service.get(case_id)
-    return APIResponse.ok(data=CaseResponse.model_validate(case))
+    return APIResponse.ok(data=_case_to_response(case))
 
 
 @router.put("/{case_id}", response_model=APIResponse[CaseResponse])
@@ -84,7 +102,7 @@ async def update_case(
 ) -> APIResponse[CaseResponse]:
     service = CaseService(db)
     case = await service.update(case_id, current_user.id, req)
-    return APIResponse.ok(data=CaseResponse.model_validate(case))
+    return APIResponse.ok(data=_case_to_response(case))
 
 
 @router.delete("/{case_id}", response_model=APIResponse[None])
@@ -97,6 +115,24 @@ async def delete_case(
     service = CaseService(db)
     await service.delete(case_id, member.user_id)
     return APIResponse.ok(message="Test case deleted")
+
+
+@router.post("/{case_id}/execute", response_model=APIResponse[dict[str, Any]])
+async def execute_case(
+    project_id: int,
+    case_id: int,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),  # noqa: B008
+    member: ProjectMember = Depends(require_editor),  # noqa: B008
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> APIResponse[dict[str, Any]]:
+    svc = CaseService(db)
+    execution_id = await svc.create_case_execution(case_id, current_user.id)
+    background_tasks.add_task(svc.run_case_execution, execution_id, case_id)
+    return APIResponse.ok(data={
+        "execution_id": execution_id,
+        "message": "Case execution started",
+    })
 
 
 @router.get(

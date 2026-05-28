@@ -430,3 +430,125 @@ class TestCaseAPI:
             headers=headers,
         )
         assert response.status_code == 422
+
+
+class TestCaseExecution:
+    """Single-case execution API tests."""
+
+    @pytest.mark.asyncio
+    async def test_execute_case_creates_execution_record(
+        self, client: AsyncClient
+    ) -> None:
+        """Execute a case returns 200 with execution_id and creates DB record."""
+        token = await _register_and_login(
+            client, "execuser1", "execuser1@example.com"
+        )
+        project_id = await _create_project(client, token, "Exec Project")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        create_resp = await client.post(
+            f"/api/v1/projects/{project_id}/cases",
+            json={
+                "name": "Exec Case",
+                "type": "api",
+                "yaml_content": (
+                    "name: Health Check\n"
+                    "type: api\n"
+                    "steps:\n"
+                    "  - name: GET /\n"
+                    "    request:\n"
+                    "      method: GET\n"
+                    "      url: http://localhost:8000/health\n"
+                ),
+            },
+            headers=headers,
+        )
+        case_id = create_resp.json()["data"]["id"]
+
+        response = await client.post(
+            f"/api/v1/projects/{project_id}/cases/{case_id}/execute",
+            headers=headers,
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["code"] == 0
+        assert data["data"]["execution_id"] > 0
+        assert "message" in data["data"]
+
+    @pytest.mark.asyncio
+    async def test_execute_case_requires_editor_role(
+        self, client: AsyncClient
+    ) -> None:
+        """Viewer cannot execute a case."""
+        token1 = await _register_and_login(
+            client, "execuser2a", "execuser2a@example.com"
+        )
+        token2 = await _register_and_login(
+            client, "execuser2b", "execuser2b@example.com"
+        )
+        headers1 = {"Authorization": f"Bearer {token1}"}
+        headers2 = {"Authorization": f"Bearer {token2}"}
+
+        project_id = await _create_project(client, token1, "Editor Project")
+        create_resp = await client.post(
+            f"/api/v1/projects/{project_id}/cases",
+            json={"name": "Editor Case", "type": "api"},
+            headers=headers1,
+        )
+        case_id = create_resp.json()["data"]["id"]
+
+        # Add user2 as viewer
+        await client.post(
+            f"/api/v1/projects/{project_id}/members",
+            json={"user_id": 2, "role": "viewer"},
+            headers=headers1,
+        )
+
+        response = await client.post(
+            f"/api/v1/projects/{project_id}/cases/{case_id}/execute",
+            headers=headers2,
+        )
+        assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_execute_nonexistent_case_returns_404(
+        self, client: AsyncClient
+    ) -> None:
+        """Executing a non-existent case returns 404."""
+        token = await _register_and_login(
+            client, "execuser3", "execuser3@example.com"
+        )
+        project_id = await _create_project(client, token, "404 Project")
+        headers = {"Authorization": f"Bearer {token}"}
+
+        response = await client.post(
+            f"/api/v1/projects/{project_id}/cases/99999/execute",
+            headers=headers,
+        )
+        assert response.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_non_member_cannot_execute(self, client: AsyncClient) -> None:
+        """Non-member cannot execute a case in another user's project."""
+        token_a = await _register_and_login(
+            client, "execuser4a", "execuser4a@example.com"
+        )
+        token_b = await _register_and_login(
+            client, "execuser4b", "execuser4b@example.com"
+        )
+        headers_a = {"Authorization": f"Bearer {token_a}"}
+        headers_b = {"Authorization": f"Bearer {token_b}"}
+
+        project_id = await _create_project(client, token_a, "Private Exec")
+        create_resp = await client.post(
+            f"/api/v1/projects/{project_id}/cases",
+            json={"name": "Private Case", "type": "api"},
+            headers=headers_a,
+        )
+        case_id = create_resp.json()["data"]["id"]
+
+        response = await client.post(
+            f"/api/v1/projects/{project_id}/cases/{case_id}/execute",
+            headers=headers_b,
+        )
+        assert response.status_code == 403

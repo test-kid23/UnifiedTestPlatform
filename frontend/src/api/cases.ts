@@ -10,6 +10,7 @@ export interface CaseResponse {
   description: string | null;
   yaml_content: string | null;
   tags: string | null;
+  tag_names: string[];
   version: number;
   is_latest: boolean;
   created_by: number;
@@ -121,4 +122,22 @@ export async function getCaseVersion(
   version: number
 ): Promise<CaseVersionResponse> {
   return client.get(`/projects/${projectId}/cases/${caseId}/versions/${version}`);
+}
+
+// ─── Execution ──────────────────────────────────────────
+
+export interface ExecuteCaseResponse {
+  execution_id: number;
+  message: string;
+}
+
+export async function executeCase(
+  projectId: number,
+  caseId: number
+): Promise<ExecuteCaseResponse> {
+  return client.post(`/projects/${projectId}/cases/${caseId}/execute`);
+}
+
+export async function getTags(projectId: number): Promise<string[]> {
+  return client.get(`/projects/${projectId}/cases/tags`);
 }

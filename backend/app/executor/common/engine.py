@@ -34,7 +34,12 @@ async def execute_plan(
     sinks: Optional list of EventSink adapters notified at lifecycle points.
     """
     http_executor = HttpExecutor()
-    browser_pool = BrowserPool()
+    has_ui = any(
+        c.get("type") in ("ui", "mixed")
+        or any(s.get("type") == "ui" for s in (c.get("steps") or []))
+        for c in cases
+    )
+    browser_pool = BrowserPool() if has_ui else None
     runner = StepRunner(http_executor=http_executor, browser_pool=browser_pool)
     runner.context.env_vars = env_vars
 
@@ -45,7 +50,8 @@ async def execute_plan(
                     await getattr(sink, fn_name)(event)
 
     try:
-        await browser_pool.start()
+        if browser_pool:
+            await browser_pool.start()
         for case in cases:
             case_id = case.get("id", 0)
             name = case.get("name", "")
@@ -109,5 +115,6 @@ async def execute_plan(
             yield case_completed
             await _notify("on_case_completed", case_completed)
     finally:
-        await browser_pool.stop()
+        if browser_pool:
+            await browser_pool.stop()
         await http_executor.close()

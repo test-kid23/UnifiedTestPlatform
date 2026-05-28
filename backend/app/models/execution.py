@@ -13,6 +13,9 @@ class Execution(TimestampMixin, Base):
     plan_id: Mapped[int] = mapped_column(
         ForeignKey("test_plans.id", ondelete="SET NULL"), nullable=True
     )
+    case_id: Mapped[int | None] = mapped_column(
+        ForeignKey("test_cases.id", ondelete="SET NULL"), nullable=True
+    )
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     # pending / running / passed / failed / broken
     total_cases: Mapped[int] = mapped_column(Integer, default=0)
@@ -31,4 +34,5 @@ class Execution(TimestampMixin, Base):
 
     project = relationship("Project")
     plan = relationship("TestPlan")
+    case = relationship("TestCase")
     trigger_user = relationship("User", foreign_keys=[triggered_by])

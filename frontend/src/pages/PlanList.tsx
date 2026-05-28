@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Table, Button, Space, Modal, Form, Input, Select, App, Typography, Popconfirm, Tag,
+  Table, Button, Space, Modal, Form, Input, Select, App, Typography, Popconfirm, Tag, Divider,
 } from "antd";
 import {
   PlusOutlined, PlayCircleOutlined, EditOutlined, DeleteOutlined, ThunderboltOutlined,
@@ -10,6 +10,7 @@ import { useIntl, FormattedMessage } from "react-intl";
 import type { PlanItem, PlanCreate } from "../api/plans";
 import * as plansApi from "../api/plans";
 import * as casesApi from "../api/cases";
+import * as collectionsApi from "../api/collections";
 
 const { Title } = Typography;
 
@@ -23,6 +24,11 @@ export default function PlanList() {
   const [plans, setPlans] = useState<PlanItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [availableCases, setAvailableCases] = useState<{ id: number; name: string }[]>([]);
+  const [casePage, setCasePage] = useState(1);
+  const [caseSearch, setCaseSearch] = useState("");
+  const caseSeqRef = useRef(0);
+  const loadingCasesRef = useRef(false);
+  const [collections, setCollections] = useState<collectionsApi.CollectionResponse[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PlanItem | null>(null);
   const [form] = Form.useForm();
@@ -36,15 +42,54 @@ export default function PlanList() {
     finally { setLoading(false); }
   }, [projectId, message]);
 
-  const fetchCases = useCallback(async () => {
-    if (!projectId) return;
+  const fetchCases = useCallback(async (page: number, search: string) => {
+    if (!projectId || loadingCasesRef.current) return;
+    const seq = ++caseSeqRef.current;
+    loadingCasesRef.current = true;
     try {
-      const result = await casesApi.listCases(projectId, { size: 100 });
-      setAvailableCases(result.items.map((c) => ({ id: c.id, name: c.name })));
+      const result = await casesApi.listCases(projectId, { page, size: 50, ...(search ? { search } : {}) });
+      if (seq !== caseSeqRef.current) return;
+      const mapped = result.items.map((c) => ({ id: c.id, name: c.name }));
+      if (page === 1) {
+        setAvailableCases(mapped);
+      } else {
+        setAvailableCases((prev) => [...prev, ...mapped]);
+      }
     } catch { /* non-critical */ }
+    finally { loadingCasesRef.current = false; }
   }, [projectId]);
 
-  useEffect(() => { fetchPlans(); fetchCases(); }, [fetchPlans, fetchCases]);
+  const fetchCollections = useCallback(async () => {
+    if (!projectId) return;
+    try { setCollections(await collectionsApi.listCollections(projectId)); }
+    catch { /* non-critical */ }
+  }, [projectId]);
+
+  useEffect(() => { fetchPlans(); fetchCases(1, ""); fetchCollections(); }, [fetchPlans, fetchCases, fetchCollections]);
+
+  const handleSearchCases = useCallback((keyword: string) => {
+    setCaseSearch(keyword);
+    setCasePage(1);
+    fetchCases(1, keyword);
+  }, [fetchCases]);
+
+  const handlePopupScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.target as HTMLDivElement;
+    if (el.scrollHeight - el.scrollTop <= el.clientHeight + 10) {
+      const nextPage = casePage + 1;
+      setCasePage(nextPage);
+      fetchCases(nextPage, caseSearch);
+    }
+  }, [casePage, caseSearch, fetchCases]);
+
+  const handleCollectionSelect = useCallback((collectionId: number) => {
+    const col = collections.find((c) => c.id === collectionId);
+    if (col) {
+      const currentIds: number[] = form.getFieldValue("case_ids") || [];
+      const merged = [...new Set([...currentIds, ...col.case_ids])];
+      form.setFieldsValue({ case_ids: merged });
+    }
+  }, [collections, form]);
 
   const handleOpenCreate = () => {
     setEditing(null);
@@ -152,8 +197,23 @@ export default function PlanList() {
           </Form.Item>
           <Form.Item name="case_ids" label={intl.formatMessage({ id: "plan.cases" })}>
             <Select mode="multiple" placeholder={intl.formatMessage({ id: "plan.cases" })}
+              showSearch
+              onSearch={handleSearchCases}
+              onPopupScroll={handlePopupScroll}
+              filterOption={false}
               options={availableCases.map((c) => ({ value: c.id, label: c.name }))} />
           </Form.Item>
+          {collections.length > 0 && (
+            <Form.Item label="用例集（可选）">
+              <Select
+                placeholder="选择用例集，自动添加到用例列表"
+                allowClear
+                options={collections.map((c) => ({ value: c.id, label: `${c.name} (${c.case_ids.length}条)` }))}
+                onChange={handleCollectionSelect}
+                value={undefined}
+              />
+            </Form.Item>
+          )}
           <Form.Item name="retry_count" label={intl.formatMessage({ id: "plan.retry" })} initialValue={0}>
             <Select options={[
               { value: 0, label: "不重试" },

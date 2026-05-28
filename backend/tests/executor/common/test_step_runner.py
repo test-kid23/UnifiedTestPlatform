@@ -125,8 +125,12 @@ class TestStepRunner:
         assert runner.context.resolve("${token}") == "abc123"
 
     @pytest.mark.asyncio
-    async def test_step_failure_yields_step_completed_failed(self) -> None:
-        """When an executor raises an exception, StepCompleted with status='failed' is yielded."""
+    async def test_step_failure_yields_step_completed_broken(self) -> None:
+        """Network/connection errors yield StepCompleted with status='broken'.
+
+        AssertionError (validation failures) yield status='failed',
+        while unexpected exceptions like connection errors yield 'broken'.
+        """
         mock_http = MagicMock()
         mock_http.execute = AsyncMock(side_effect=Exception("Connection refused"))
         mock_browser = MagicMock()
@@ -142,8 +146,28 @@ class TestStepRunner:
         assert isinstance(events[0], StepStarted)
         step_completed = events[1]
         assert isinstance(step_completed, StepCompleted)
-        assert step_completed.status == "failed"
+        assert step_completed.status == "broken"
         assert "Connection refused" in step_completed.message
+
+    @pytest.mark.asyncio
+    async def test_assertion_failure_yields_step_completed_failed(self) -> None:
+        """Validation/assertion failures yield StepCompleted with status='failed'."""
+        mock_http = MagicMock()
+        mock_http.execute = AsyncMock(side_effect=AssertionError("Values not equal"))
+        mock_browser = MagicMock()
+
+        runner = StepRunner(http_executor=mock_http, browser_pool=mock_browser)
+        steps = [
+            {"type": "api", "request": {"method": "GET", "url": "http://example.com"}},
+        ]
+
+        events = [e async for e in runner.run_steps(steps)]
+
+        assert len(events) == 2
+        step_completed = events[1]
+        assert isinstance(step_completed, StepCompleted)
+        assert step_completed.status == "failed"
+        assert "Values not equal" in step_completed.message
 
     @pytest.mark.asyncio
     async def test_missing_action_raises_error(self) -> None:

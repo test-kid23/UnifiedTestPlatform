@@ -1,5 +1,6 @@
 import json
 import time
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +12,30 @@ from app.models.test_plan import TestPlan
 from app.schemas.plan import PlanCreate, PlanUpdate
 from app.services.audit_service import AuditService
 from app.services.report_service import ReportService
+
+if TYPE_CHECKING:
+    from app.executor.common.event_handler import ExecutionEventHandler
+
+
+def _get_or_create_handler(
+    case_id: int,
+    execution_id: int,
+    session: AsyncSession,
+    execution: Execution,
+    case_name: str,
+    handlers: dict[int, "ExecutionEventHandler"],
+) -> "ExecutionEventHandler":
+    """Get or create an ExecutionEventHandler for a given case within a plan run."""
+    from app.executor.common.event_handler import ExecutionEventHandler
+
+    if case_id not in handlers:
+        handlers[case_id] = ExecutionEventHandler(
+            execution_id=execution_id,
+            session=session,
+            execution=execution,
+            case_name=case_name,
+        )
+    return handlers[case_id]
 
 
 class PlanService:
@@ -92,6 +117,7 @@ class PlanService:
         self.db.add(execution)
         await self.db.flush()
         await self.db.refresh(execution)
+        await self.db.commit()  # Ensure visible to background task
         audit = AuditService(self.db)
         await audit.log(user_id, plan.project_id, "execute", "plan", plan.id, plan.name)
         return execution.id
@@ -104,6 +130,8 @@ class PlanService:
         # Re-fetch in background (new session)
         from app.core.db import AsyncSessionLocal
         from app.executor.common.engine import execute_plan
+        from app.executor.common.events import CaseCompleted, StepCompleted, StepStarted
+        from app.executor.common.event_handler import ExecutionEventHandler
         from app.executor.common.loader import load_case
         async with AsyncSessionLocal() as session:
             plan = await session.get(TestPlan, plan_id)
@@ -125,16 +153,21 @@ class PlanService:
                     if tc.yaml_content:
                         try:
                             case_def = load_case(tc.yaml_content)
+                            from app.executor.common.case_utils import case_def_to_steps
+
+                            steps = case_def_to_steps(case_def)
+                            if not steps:
+                                continue  # Skip cases with no steps
                             case_dict = {
                                 "id": tc.id,
                                 "name": tc.name,
                                 "type": tc.type,
-                                "steps": case_def.steps,
+                                "steps": steps,
                                 "variables": case_def.variables,
                             }
                             cases.append(case_dict)
                         except Exception:
-                            pass
+                            pass  # Skip unparseable cases
 
             if not cases:
                 execution.status = "broken"
@@ -147,6 +180,7 @@ class PlanService:
             start = time.perf_counter()
             passed = failed = broken = 0
             results: list[dict] = []
+            _handlers: dict[int, ExecutionEventHandler] = {}
 
             for retry_attempt in range(plan.retry_count + 1):
                 current_cases = all_cases if retry_attempt == 0 else [
@@ -161,19 +195,52 @@ class PlanService:
 
                 try:
                     async for event in execute_plan(execution_id, current_cases, {}):
-                        from app.executor.common.events import CaseCompleted
-                        if isinstance(event, CaseCompleted):
+                        if isinstance(event, StepStarted):
+                            case_name = next(
+                                (c["name"] for c in current_cases if c["id"] == event.case_id),
+                                "",
+                            )
+                            # Create handler on first event for this case
+                            handler = _get_or_create_handler(
+                                event.case_id, execution_id, session, execution, case_name,
+                                _handlers,
+                            )
+                            await handler.handle_step_started(event, event.case_id)
+                        elif isinstance(event, StepCompleted):
+                            handler = _handlers.get(event.case_id)
+                            if handler:
+                                await handler.handle_step_completed(event, event.case_id)
+                        elif isinstance(event, CaseCompleted):
+                            handler = _handlers.get(event.case_id)
+                            case_name = next(
+                                (c["name"] for c in current_cases if c["id"] == event.case_id),
+                                "",
+                            )
+                            if handler is None:
+                                handler = _get_or_create_handler(
+                                    event.case_id, execution_id, session, execution, case_name,
+                                    _handlers,
+                                )
                             # Replace previous result for this case if retrying
                             results = [r for r in results if r["case_id"] != event.case_id]
                             results.append({
                                 "case_id": event.case_id,
+                                "case_name": case_name,
                                 "status": event.status,
                                 "duration_ms": event.duration_ms,
                                 "summary": event.summary,
+                                "steps": handler.steps,
                             })
+                            execution.result_json = json.dumps(results)
+                            await session.commit()
                 except Exception as exc:
-                    execution.status = "broken"
-                    execution.result_json = json.dumps({"error": str(exc)})
+                    # Preserve collected results on failure
+                    if results:
+                        execution.status = "broken"
+                        execution.result_json = json.dumps(results)
+                    else:
+                        execution.status = "broken"
+                        execution.result_json = json.dumps({"error": str(exc)})
                     await session.commit()
                     return
 

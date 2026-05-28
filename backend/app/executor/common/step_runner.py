@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app.executor.api.extractors import ResponseExtractor
+from app.executor.api.request_builder import RequestBuilder
 from app.executor.common.context import ExecutionContext
 from app.executor.common.events import ExecutionEvent, StepCompleted, StepStarted
 from app.executor.common.loader import RequestDef
@@ -26,6 +27,30 @@ def _resolve_validator_arg(arg: object, response: dict[str, Any]) -> object:
     if isinstance(arg, str) and arg in _RESPONSE_REF_KEYS:
         return response[arg]
     return arg
+
+
+def _format_exception_chain(exc: Exception) -> str:
+    """Build a detailed error message from an exception chain.
+
+    Walks the __cause__ chain to surface root causes like SSL errors,
+    connection refused, DNS failures, etc. Duplicate (type, message) pairs
+    are skipped since httpx/httpcore often wrap the same error multiple times.
+    """
+    parts: list[str] = []
+    seen: set[tuple[str, str]] = set()
+    current: BaseException | None = exc
+    while current is not None:
+        cls_name = type(current).__name__
+        msg = str(current)
+        key = (cls_name, msg)
+        if key not in seen:
+            seen.add(key)
+            if msg:
+                parts.append(f"{cls_name}: {msg}")
+            else:
+                parts.append(cls_name)
+        current = current.__cause__
+    return " | ".join(parts) if parts else str(exc)
 
 
 def _run_validators(
@@ -63,6 +88,63 @@ def _run_validators(
 
     if failures:
         raise AssertionError("Validation failed: " + "; ".join(failures))
+
+
+def _collect_validations(
+    response: dict[str, Any], rules: list[dict[str, object]]
+) -> list[dict]:
+    """Collect individual validation results for detailed reporting.
+
+    Returns a list of dicts with type, expected, actual, passed, message.
+    Unlike _run_validators, this never raises — all results are collected.
+    """
+    from app.executor.common.validators import run_validator
+
+    results: list[dict] = []
+    for rule_dict in rules:
+        rule_type = str(next(iter(rule_dict.keys())))
+        raw_args = rule_dict[rule_type]
+        if not isinstance(raw_args, list):
+            raw_args = [raw_args]
+
+        if rule_type == "jsonpath_eq":
+            resolved_args: list[object] = [response.get("body")]
+            resolved_args.extend(
+                _resolve_validator_arg(a, response) for a in raw_args
+            )
+        else:
+            resolved_args = [
+                _resolve_validator_arg(a, response) for a in raw_args
+            ]
+
+        try:
+            result = run_validator(rule_type, *resolved_args)
+            results.append({
+                "type": rule_type,
+                "expected": raw_args[-1] if raw_args else None,
+                "actual": _format_actual(rule_type, resolved_args),
+                "passed": result.passed,
+                "message": result.message,
+            })
+        except Exception as exc:
+            results.append({
+                "type": rule_type,
+                "expected": raw_args[-1] if raw_args else None,
+                "actual": None,
+                "passed": False,
+                "message": str(exc),
+            })
+
+    return results
+
+
+def _format_actual(rule_type: str, resolved_args: list[object]) -> object:
+    """Extract the 'actual' value from resolved validator args for display."""
+    if rule_type == "jsonpath_eq":
+        return resolved_args[0] if resolved_args else None
+    if len(resolved_args) >= 1:
+        return resolved_args[0]
+    return None
 
 
 class StepRunner:
@@ -104,7 +186,11 @@ class StepRunner:
             step_type = step.get("type", "")
 
             if not step_type:
-                raise ValueError("Step missing required 'type' field")
+                raise ValueError(
+                    f"Step {step_order} missing required 'type' field. "
+                    f"Available keys: {list(step.keys())}. "
+                    f"Expected 'type' to be one of: {list(_dispatch.keys())}"
+                )
 
             executor = _dispatch.get(step_type)
             if executor is None:
@@ -136,28 +222,67 @@ class StepRunner:
 
         description = f"{request_def.method} {request_def.url}"
 
+        # Build request detail with resolved variables BEFORE StepStarted
+        # so the preview shows the real URL (not template placeholders)
+        resolved_kwargs = RequestBuilder.build(request_def, self.context)
+        request_detail: dict = {
+            "method": str(resolved_kwargs.get("method", request_def.method)),
+            "url": str(resolved_kwargs.get("url", request_def.url)),
+            "headers": dict(resolved_kwargs.get("headers", request_def.headers)),
+        }
+        if resolved_kwargs.get("params"):
+            request_detail["params"] = resolved_kwargs["params"]
+        if resolved_kwargs.get("json"):
+            request_detail["json"] = resolved_kwargs["json"]
+        if resolved_kwargs.get("data"):
+            request_detail["data"] = resolved_kwargs["data"]
+
         yield step_started_cls(
             execution_id=0,
             case_id=0,
             step_order=step_order,
             step_type="api",
             description=description,
+            request_preview=request_detail,
         )
+
+        response_detail = None
+        validations_detail = None
+        extractions_detail = None
 
         start = time.perf_counter()
         try:
-            response = await self.http.execute(request_def, self.context)
+            response = await self.http.execute(
+                request_def, self.context, resolved_kwargs=resolved_kwargs
+            )
             elapsed = (time.perf_counter() - start) * 1000.0
+
+            # Build response detail
+            response_detail = {
+                "status_code": response["status_code"],
+                "headers": response["headers"],
+                "body": response["body"],
+                "elapsed_ms": response["elapsed_ms"],
+            }
 
             # Run extractors and set variables in context
             extract_rules = step.get("extract", [])
+            extractions_detail: dict = {}
             if extract_rules:
                 extracted = ResponseExtractor.extract(response, extract_rules)
                 for name, value in extracted.items():
                     self.context.set_step(name, value)
+                    extractions_detail[name] = value
 
-            # Run validators against the response
+            # Collect validation results (detailed, without raising)
             validator_rules = step.get("validators", [])
+            validations_detail = (
+                _collect_validations(response, validator_rules)
+                if validator_rules
+                else None
+            )
+
+            # Run validators for pass/fail decision
             if validator_rules:
                 _run_validators(response, validator_rules)
 
@@ -165,19 +290,43 @@ class StepRunner:
                 execution_id=0,
                 case_id=0,
                 step_order=step_order,
+                step_type="api",
                 status="passed",
                 duration_ms=elapsed,
                 message=f"{response['status_code']} OK",
+                request=request_detail,
+                response=response_detail,
+                validations=validations_detail,
+                extractions=extractions_detail if extractions_detail else None,
             )
-        except Exception as exc:
+        except AssertionError as exc:
             elapsed = (time.perf_counter() - start) * 1000.0
             yield step_completed_cls(
                 execution_id=0,
                 case_id=0,
                 step_order=step_order,
+                step_type="api",
                 status="failed",
                 duration_ms=elapsed,
                 message=str(exc),
+                request=request_detail,
+                response=response_detail,
+                validations=validations_detail,
+                extractions=extractions_detail if extractions_detail else None,
+            )
+        except Exception as exc:
+            elapsed = (time.perf_counter() - start) * 1000.0
+            error_msg = _format_exception_chain(exc)
+            yield step_completed_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="api",
+                status="broken",
+                duration_ms=elapsed,
+                message=error_msg,
+                request=request_detail,
+                response=response_detail,
             )
 
     async def _run_ui_step(
@@ -219,9 +368,21 @@ class StepRunner:
                 execution_id=0,
                 case_id=0,
                 step_order=step_order,
+                step_type="ui",
                 status=status,
                 duration_ms=elapsed,
                 message=msg,
+            )
+        except AssertionError as exc:
+            elapsed = (time.perf_counter() - start) * 1000.0
+            yield step_completed_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="ui",
+                status="failed",
+                duration_ms=elapsed,
+                message=str(exc),
             )
         except Exception as exc:
             elapsed = (time.perf_counter() - start) * 1000.0
@@ -229,7 +390,8 @@ class StepRunner:
                 execution_id=0,
                 case_id=0,
                 step_order=step_order,
-                status="failed",
+                step_type="ui",
+                status="broken",
                 duration_ms=elapsed,
                 message=str(exc),
             )

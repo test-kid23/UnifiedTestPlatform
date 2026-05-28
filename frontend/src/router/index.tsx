@@ -79,6 +79,13 @@ export const router = createBrowserRouter([
         },
       },
       {
+        path: ":ns/executions/:id",
+        lazy: async () => {
+          const { default: ExecutionDetail } = await import("../pages/ExecutionDetail");
+          return { Component: ExecutionDetail };
+        },
+      },
+      {
         path: ":ns/reports/:id",
         lazy: async () => {
           const { default: ReportPreview } = await import("../pages/ReportPreview");

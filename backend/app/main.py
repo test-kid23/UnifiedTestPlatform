@@ -101,6 +101,8 @@ def create_app() -> FastAPI:
     app.include_router(audit_logs_router)
     from app.api.cases import router as cases_router
     app.include_router(cases_router)
+    from app.api.collections import router as collections_router
+    app.include_router(collections_router)
     from app.api.data_files import router as data_files_router
     app.include_router(data_files_router)
     from app.api.dashboard import router as dashboard_router

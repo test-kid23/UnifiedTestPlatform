@@ -1,13 +1,7 @@
-import { useEffect, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
-  Input,
-  Select,
-  Button,
-  Tag,
-  Space,
-  App,
-  Popconfirm,
-  Tooltip,
+  Input, Select, Button, Tag, Space, App, Popconfirm, Tooltip, Tabs,
+  Modal, Form, List, Typography, Card, Empty,
 } from "antd";
 import {
   SearchOutlined,
@@ -25,6 +19,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import { useCaseStore } from "../stores/useCaseStore";
 import type { CaseResponse } from "../api/cases";
+import { executeCase, getTags, listCases } from "../api/cases";
+import * as collectionsApi from "../api/collections";
 
 // ─── Constants ───────────────────────────────────────────
 
@@ -171,6 +167,58 @@ export default function CaseList() {
   const setFilters = useCaseStore((s) => s.setFilters);
   const intl = useIntl();
 
+  const [allTags, setAllTags] = useState<string[]>([]);
+  useEffect(() => {
+    if (projectId) { getTags(projectId).then(setAllTags).catch(() => {}); }
+  }, [projectId]);
+
+  // Collections
+  const [activeTab, setActiveTab] = useState("cases");
+  const [collections, setCollections] = useState<collectionsApi.CollectionResponse[]>([]);
+  const [collModalOpen, setCollModalOpen] = useState(false);
+  const [collEditing, setCollEditing] = useState<collectionsApi.CollectionResponse | null>(null);
+  const [collForm] = Form.useForm();
+  const [collSubmitting, setCollSubmitting] = useState(false);
+  const [collCases, setCollCases] = useState<{ id: number; name: string }[]>([]);
+
+  const fetchCasesForSelect = useCallback(async () => {
+    if (!projectId) return;
+    try {
+      const result = await listCases(projectId, { size: 200 });
+      setCollCases(result.items.map(c => ({ id: c.id, name: c.name })));
+    } catch { /* empty */ }
+  }, [projectId]);
+
+  const fetchCollections = useCallback(async () => {
+    if (!projectId) return;
+    try { setCollections(await collectionsApi.listCollections(projectId)); } catch {}
+  }, [projectId]);
+
+  useEffect(() => { fetchCollections(); }, [fetchCollections]);
+
+  const handleOpenCollCreate = () => { setCollEditing(null); collForm.resetFields(); setCollModalOpen(true); fetchCasesForSelect(); };
+  const handleOpenCollEdit = (c: collectionsApi.CollectionResponse) => {
+    setCollEditing(c); collForm.setFieldsValue({ name: c.name, description: c.description, case_ids: c.case_ids }); setCollModalOpen(true); fetchCasesForSelect();
+  };
+  const handleCollSubmit = async () => {
+    const values = await collForm.validateFields();
+    setCollSubmitting(true);
+    try {
+      if (collEditing) {
+        await collectionsApi.updateCollection(projectId, collEditing.id, values);
+      } else {
+        await collectionsApi.createCollection(projectId, values);
+      }
+      setCollModalOpen(false);
+      fetchCollections();
+    } catch { message.error(intl.formatMessage({ id: "collection.saveFailed" })); }
+    finally { setCollSubmitting(false); }
+  };
+  const handleCollDelete = async (id: number) => {
+    try { await collectionsApi.deleteCollection(projectId, id); fetchCollections(); }
+    catch { message.error(intl.formatMessage({ id: "collection.deleteFailed" })); }
+  };
+
   const currentPage = filters.page ?? 1;
 
   // Fetch cases on mount and when filters change
@@ -209,11 +257,34 @@ export default function CaseList() {
   );
 
   const handleRun = useCallback(
-    (e: React.MouseEvent, caseId: number) => {
+    async (e: React.MouseEvent, caseId: number) => {
       e.stopPropagation();
-      message.info(intl.formatMessage({ id: "case.runHint" }));
+      try {
+        const result = await executeCase(projectId, caseId);
+        message.success({
+          content: (
+            <span>
+              {intl.formatMessage({ id: "case.runSuccess" }, { executionId: result.execution_id })}
+              {" "}
+              <a
+                href={`/${ns}/executions/${result.execution_id}`}
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  navigate(`/${ns}/executions/${result.execution_id}`);
+                }}
+                style={{ textDecoration: "underline", cursor: "pointer" }}
+              >
+                {intl.formatMessage({ id: "execution.viewExecution" })}
+              </a>
+            </span>
+          ),
+        });
+      } catch (err: any) {
+        const detail = err?.response?.data?.detail || err?.message || "Unknown error";
+        message.error(intl.formatMessage({ id: "case.runFailed" }) + ": " + detail);
+      }
     },
-    [message]
+    [projectId, ns, message, intl]
   );
 
   const handleEdit = useCallback(
@@ -248,21 +319,17 @@ export default function CaseList() {
   );
 
   const tagOptions = useMemo(() => {
-    const tagSet = new Set<string>();
-    cases.forEach((c) => {
-      c.tags?.split(",").forEach((t) => {
-        const trimmed = t.trim();
-        if (trimmed) tagSet.add(trimmed);
-      });
-    });
-    return Array.from(tagSet).map((t) => ({ value: t, label: t }));
-  }, [cases]);
+    return allTags.map((t) => ({ value: t, label: t }));
+  }, [allTags]);
 
   const hasCases = cases.length > 0;
 
   return (
     <div style={containerStyle}>
-      {/* Toolbar */}
+      <Tabs activeKey={activeTab} onChange={setActiveTab} items={[
+        { key: "cases", label: intl.formatMessage({ id: "case.list" }), children: (
+          <>
+            {/* Toolbar */}
       <div style={toolbarStyle}>
         <Input
           placeholder={intl.formatMessage({ id: "case.searchPlaceholder" })}
@@ -368,6 +435,54 @@ export default function CaseList() {
           </Space>
         </div>
       )}
+          </>
+        )},
+        { key: "collections", label: intl.formatMessage({ id: "collection.title" }), children: (
+          <div>
+            <div style={{ marginBottom: 16, textAlign: "right" }}>
+              <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCollCreate}
+                style={{ background: "#6C5CE7", borderColor: "#6C5CE7" }}>
+                <FormattedMessage id="collection.create" />
+              </Button>
+            </div>
+            {collections.length === 0 ? (
+              <Empty description={intl.formatMessage({ id: "collection.noData" })} />
+            ) : (
+              <List dataSource={collections} renderItem={(c) => (
+                <List.Item actions={[
+                  <Button key="edit" size="small" icon={<EditOutlined />} onClick={() => handleOpenCollEdit(c)} />,
+                  <Popconfirm key="del" title={intl.formatMessage({ id: "collection.deleteConfirm" })}
+                    onConfirm={() => handleCollDelete(c.id)}>
+                    <Button size="small" danger icon={<DeleteOutlined />} />
+                  </Popconfirm>,
+                ]}>
+                  <List.Item.Meta
+                    title={<span>{c.name} <Tag>{c.case_ids.length} <FormattedMessage id="plan.cases" /></Tag></span>}
+                    description={c.description || "-"}
+                  />
+                </List.Item>
+              )} />
+            )}
+          </div>
+        )},
+      ]} />
+      <Modal title={collEditing ? intl.formatMessage({ id: "collection.edit" }) : intl.formatMessage({ id: "collection.create" })}
+        open={collModalOpen} onOk={handleCollSubmit} onCancel={() => setCollModalOpen(false)}
+        confirmLoading={collSubmitting} width={500}>
+        <Form form={collForm} layout="vertical">
+          <Form.Item name="name" label={intl.formatMessage({ id: "collection.name" })} rules={[{ required: true }]}>
+            <Input placeholder={intl.formatMessage({ id: "collection.namePlaceholder" })} maxLength={255} />
+          </Form.Item>
+          <Form.Item name="description" label={intl.formatMessage({ id: "collection.description" })}>
+            <Input.TextArea rows={2} />
+          </Form.Item>
+          <Form.Item name="case_ids" label={intl.formatMessage({ id: "plan.cases" })}>
+            <Select mode="multiple" showSearch
+              filterOption={(input, option) => (option?.label as string || "").toLowerCase().includes(input.toLowerCase())}
+              options={collCases.map(c => ({ value: c.id, label: c.name }))} />
+          </Form.Item>
+        </Form>
+      </Modal>
     </div>
   );
 }
@@ -386,7 +501,7 @@ interface CaseCardProps {
 function CaseCard({ caseData, index, onRun, onEdit, onDelete, onClick }: CaseCardProps) {
   const typeConfig = TYPE_CONFIG[caseData.type] || TYPE_CONFIG.api;
   const stepSummary = countSteps(caseData.yaml_content);
-  const tagList = caseData.tags?.split(",").map((t) => t.trim()).filter(Boolean) || [];
+  const tagList = caseData.tag_names || [];
   const intl = useIntl();
 
   return (

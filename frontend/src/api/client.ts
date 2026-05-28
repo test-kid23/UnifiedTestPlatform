@@ -19,6 +19,9 @@ client.interceptors.request.use((config) => {
 client.interceptors.response.use(
   (response) => {
     const body = response.data;
+    if (!body || typeof body !== "object") {
+      return body;
+    }
     if (body.code !== 0) {
       return Promise.reject(body);
     }

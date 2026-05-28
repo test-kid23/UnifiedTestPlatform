@@ -40,6 +40,7 @@ describe("useCaseStore", () => {
         {
           id: 1, project_id: 1, name: "登录", type: "api",
           description: null, yaml_content: null, tags: "smoke",
+          tag_names: ["smoke"],
           version: 1, is_latest: true, created_by: 1, updated_by: 1,
           created_at: "2026-05-23T10:00:00", updated_at: "2026-05-23T10:00:00",
         },
@@ -88,6 +89,7 @@ describe("useCaseStore", () => {
       const mockCase = {
         id: 42, project_id: 1, name: "搜索", type: "ui",
         description: "描述", yaml_content: "yaml: here", tags: "p0",
+        tag_names: ["p0"],
         version: 1, is_latest: true, created_by: 1, updated_by: 1,
         created_at: "2026-05-23T10:00:00", updated_at: "2026-05-23T10:00:00",
       };
@@ -105,6 +107,7 @@ describe("useCaseStore", () => {
       const newCase = {
         id: 99, project_id: 1, name: "新用例", type: "api",
         description: null, yaml_content: null, tags: null,
+        tag_names: [],
         version: 1, is_latest: true, created_by: 1, updated_by: 1,
         created_at: "2026-05-23T10:00:00", updated_at: "2026-05-23T10:00:00",
       };
@@ -126,6 +129,7 @@ describe("useCaseStore", () => {
       const updated = {
         id: 99, project_id: 1, name: "改名", type: "mixed",
         description: null, yaml_content: null, tags: null,
+        tag_names: [],
         version: 1, is_latest: true, created_by: 1, updated_by: 1,
         created_at: "2026-05-23T10:00:00", updated_at: "2026-05-23T10:00:00",
       };
@@ -142,8 +146,8 @@ describe("useCaseStore", () => {
     it("calls deleteCase API and removes from local state", async () => {
       useCaseStore.setState({
         cases: [
-          { id: 1, project_id: 1, name: "保留", type: "api", description: null, yaml_content: null, tags: null, version: 1, is_latest: true, created_by: 1, updated_by: 1, created_at: "", updated_at: "" },
-          { id: 2, project_id: 1, name: "删除", type: "ui", description: null, yaml_content: null, tags: null, version: 1, is_latest: true, created_by: 1, updated_by: 1, created_at: "", updated_at: "" },
+          { id: 1, project_id: 1, name: "保留", type: "api", description: null, yaml_content: null, tags: null, tag_names: [], version: 1, is_latest: true, created_by: 1, updated_by: 1, created_at: "", updated_at: "" },
+          { id: 2, project_id: 1, name: "删除", type: "ui", description: null, yaml_content: null, tags: null, tag_names: [], version: 1, is_latest: true, created_by: 1, updated_by: 1, created_at: "", updated_at: "" },
         ],
       });
       vi.mocked(casesApi.deleteCase).mockResolvedValueOnce(undefined);
@@ -169,7 +173,7 @@ describe("useCaseStore", () => {
   describe("clearCurrentCase", () => {
     it("sets currentCase to null", () => {
       useCaseStore.setState({
-        currentCase: { id: 1, project_id: 1, name: "x", type: "api", description: null, yaml_content: null, tags: null, version: 1, is_latest: true, created_by: 1, updated_by: 1, created_at: "", updated_at: "" },
+        currentCase: { id: 1, project_id: 1, name: "x", type: "api", description: null, yaml_content: null, tags: null, tag_names: [], version: 1, is_latest: true, created_by: 1, updated_by: 1, created_at: "", updated_at: "" },
       });
 
       useCaseStore.getState().clearCurrentCase();

@@ -60,8 +60,13 @@ def load_case(yaml_text: str) -> CaseDef:
         raise ValueError("Invalid YAML: empty content")
 
     name = raw.get("name")
-    if not name or not isinstance(name, str):
+    if not name:
         raise ValueError("Missing required field: name")
+    if not isinstance(name, str):
+        raise ValueError(
+            f"Field 'name' must be a quoted string, got {type(name).__name__} ({name!r}). "
+            "YAML may have auto-converted the value — try wrapping it in quotes: name: \"your-value\""
+        )
 
     case_type = raw.get("type", "")
     if not case_type or case_type not in ("api", "ui", "mixed"):

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Table, Tag, App, Typography, Button } from "antd";
-import { HistoryOutlined, FileTextOutlined } from "@ant-design/icons";
+import { HistoryOutlined, FileTextOutlined, EyeOutlined } from "@ant-design/icons";
 import { useParams, useNavigate } from "react-router-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import type { ExecutionItem } from "../api/executions";
@@ -59,8 +59,15 @@ export default function ExecutionList() {
     { title: "报告", key: "report", width: 80,
       render: (_: unknown, record: ExecutionItem) => (
         <Button size="small" type="link" icon={<FileTextOutlined />}
-          onClick={() => navigate(`/${ns}/reports/${record.id}`)}>
+          onClick={(e) => { e.stopPropagation(); navigate(`/${ns}/reports/${record.id}`); }}>
           <FormattedMessage id="execution.viewReport" />
+        </Button>
+      ) },
+    { title: "", key: "detail", width: 50,
+      render: (_: unknown, record: ExecutionItem) => (
+        <Button size="small" type="primary" ghost icon={<EyeOutlined />}
+          onClick={(e) => { e.stopPropagation(); navigate(`/${ns}/executions/${record.id}`); }}>
+          <FormattedMessage id="execution.viewExecution" />
         </Button>
       ) },
   ];
@@ -74,6 +81,10 @@ export default function ExecutionList() {
       </div>
       <Table dataSource={executions} columns={columns} rowKey="id" loading={loading}
         pagination={{ pageSize: 20 }} size="middle"
+        onRow={(record) => ({
+          onClick: () => navigate(`/${ns}/executions/${record.id}`),
+          style: { cursor: "pointer" },
+        })}
         locale={{ emptyText: intl.formatMessage({ id: "execution.noData" }) }} />
     </div>
   );

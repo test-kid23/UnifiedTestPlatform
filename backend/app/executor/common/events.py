@@ -36,6 +36,7 @@ class StepStarted(ExecutionEvent):
     step_order: int = 0
     step_type: Literal["api", "ui"] = "api"
     description: str = ""
+    request_preview: dict | None = None  # {method, url, headers, params?, json?, data?}
 
 
 @dataclass
@@ -44,10 +45,16 @@ class StepCompleted(ExecutionEvent):
 
     case_id: int = 0
     step_order: int = 0
+    step_type: Literal["api", "ui"] = "api"
     status: Literal["passed", "failed", "broken", "skipped"] = "passed"
     duration_ms: float = 0.0
     message: str = ""
     screenshot_path: str | None = None
+    # Rich detail fields for execution detail page (populated for API steps)
+    request: dict | None = None       # {method, url, headers, params?, json?, data?}
+    response: dict | None = None      # {status_code, headers, body, elapsed_ms}
+    validations: list[dict] | None = None  # [{type, expected, actual, passed, message}]
+    extractions: dict | None = None   # {var_name: extracted_value}
 
 
 @dataclass
