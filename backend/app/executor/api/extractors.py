@@ -86,6 +86,17 @@ class ResponseExtractor:
     def extract(
         response: dict[str, Any], extract_rules: list[dict[str, object]]
     ) -> dict[str, object]:
+        """Extract from an HTTP response dict (legacy API)."""
+        return ResponseExtractor.extract_from(
+            {"body": response.get("body"), "headers": response.get("headers")},
+            extract_rules,
+        )
+
+    @staticmethod
+    def extract_from(
+        data: dict[str, Any], extract_rules: list[dict[str, object]]
+    ) -> dict[str, object]:
+        """Extract variables from an arbitrary data dict using registered strategies."""
         result: dict[str, object] = {}
 
         for rule in extract_rules:
@@ -101,7 +112,7 @@ class ResponseExtractor:
                 continue
 
             extractor = get_extractor(strategy_name)
-            value = extractor(response, str(rule[strategy_name]))
+            value = extractor(data, str(rule[strategy_name]))
 
             if value is not None:
                 result[name] = value

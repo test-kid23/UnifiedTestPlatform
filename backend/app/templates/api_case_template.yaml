@@ -1,0 +1,20 @@
+name: "API 测试用例"
+type: api
+description: "接口测试"
+variables:
+  base_url: "${env.API_BASE_URL}"
+steps:
+  - type: api
+    step: "发送请求"
+    request:
+      method: GET
+      url: "${base_url}/api/endpoint"
+      headers:
+        Content-Type: "application/json"
+      json:
+        key: "value"
+    extract:
+      - name: "token"
+        jsonpath: "$.data.token"
+    validators:
+      - eq: ["status_code", 200]

@@ -56,9 +56,43 @@ class ExecutionContext:
         if key.startswith("data."):
             data_obj = self.case_vars.get("data")
             if isinstance(data_obj, dict):
-                return data_obj.get(key[5:])
+                return _resolve_path(data_obj, key[5:])
             return None
         for scope in (self.step_vars, self.case_vars, self.plan_vars, self.env_vars):
             if key in scope:
                 return scope[key]
+        # Nested path lookup: RESULT.rows[0].status
+        if "." in key:
+            root_key, _, rest = key.partition(".")
+            for scope in (self.step_vars, self.case_vars, self.plan_vars):
+                if root_key in scope and isinstance(scope[root_key], dict):
+                    return _resolve_path(scope[root_key], rest)
         return None
+
+
+def _resolve_path(obj: object, path: str) -> object | None:
+    """Resolve a dotted/indexed path against an object: rows[0].status"""
+    import re
+
+    current = obj
+    segments = path.split(".")
+    for seg in segments:
+        if current is None:
+            return None
+        idx_match = re.match(r"(\w+)\[(\d+)\]", seg)
+        if idx_match:
+            key = idx_match.group(1)
+            idx = int(idx_match.group(2))
+            if isinstance(current, dict) and key in current:
+                current = current[key]
+            else:
+                return None
+            if isinstance(current, list) and idx < len(current):
+                current = current[idx]
+            else:
+                return None
+        elif isinstance(current, dict):
+            current = current.get(seg)
+        else:
+            return None
+    return current

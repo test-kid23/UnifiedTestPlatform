@@ -64,6 +64,7 @@ class PlanService:
             case_ids=data.case_ids,
             retry_count=data.retry_count,
             cron_expression=data.cron_expression,
+            setup_case_id=data.setup_case_id,
             created_by=user_id,
             updated_by=user_id,
         )
@@ -76,16 +77,21 @@ class PlanService:
 
     async def update(self, plan_id: int, user_id: int, data: PlanUpdate) -> TestPlan:
         plan = await self.get(plan_id)
-        if data.name is not None:
-            plan.name = data.name
-        if data.description is not None:
-            plan.description = data.description
-        if data.case_ids is not None:
-            plan.case_ids = data.case_ids
-        if data.retry_count is not None:
-            plan.retry_count = data.retry_count
-        if data.cron_expression is not None:
-            plan.cron_expression = data.cron_expression if data.cron_expression else None
+        update_dict = data.model_dump(exclude_unset=True)
+
+        if "name" in update_dict and update_dict["name"] is not None:
+            plan.name = update_dict["name"]
+        if "description" in update_dict:
+            plan.description = update_dict["description"]
+        if "case_ids" in update_dict and update_dict["case_ids"] is not None:
+            plan.case_ids = update_dict["case_ids"]
+        if "retry_count" in update_dict and update_dict["retry_count"] is not None:
+            plan.retry_count = update_dict["retry_count"]
+        if "cron_expression" in update_dict:
+            plan.cron_expression = update_dict["cron_expression"]
+        if "setup_case_id" in update_dict:
+            plan.setup_case_id = update_dict["setup_case_id"]
+
         plan.updated_by = user_id
         await self.db.flush()
         await self.db.refresh(plan)
@@ -158,6 +164,45 @@ class PlanService:
                 except Exception:
                     env_vars[row.key] = row.value  # 解密失败时用原始值兜底
 
+            # ── Setup case: run once, share extracted vars as plan_vars ──
+            shared_plan_vars: dict[str, object] = {}
+
+            if plan.setup_case_id:
+                setup_case = await session.get(TestCase, plan.setup_case_id)
+                if setup_case and setup_case.yaml_content:
+                    try:
+                        setup_def = load_case(setup_case.yaml_content)
+                        from app.executor.common.case_utils import case_def_to_steps
+
+                        setup_steps = case_def_to_steps(setup_def)
+                        if setup_steps:
+                            setup_dict = {
+                                "id": setup_case.id,
+                                "name": setup_case.name,
+                                "type": setup_case.type,
+                                "steps": setup_steps,
+                                "variables": setup_def.variables,
+                            }
+                            async for event in execute_plan(
+                                execution_id, [setup_dict], env_vars, plan_vars={}
+                            ):
+                                if isinstance(event, CaseCompleted):
+                                    shared_plan_vars = dict(event.extracted_vars)
+                                    if event.status != "passed":
+                                        execution.status = "broken"
+                                        execution.result_json = json.dumps({
+                                            "error": f"Setup case failed: {event.status}"
+                                        })
+                                        await session.commit()
+                                        return
+                    except Exception:
+                        execution.status = "broken"
+                        execution.result_json = json.dumps({
+                            "error": "Setup case YAML parse failed"
+                        })
+                        await session.commit()
+                        return
+
             # Load cases from DB
             cases = []
             if plan.case_ids:
@@ -210,7 +255,9 @@ class PlanService:
                     break
 
                 try:
-                    async for event in execute_plan(execution_id, current_cases, env_vars):
+                    async for event in execute_plan(
+                        execution_id, current_cases, env_vars, plan_vars=shared_plan_vars
+                    ):
                         if isinstance(event, StepStarted):
                             case_name = next(
                                 (c["name"] for c in current_cases if c["id"] == event.case_id),

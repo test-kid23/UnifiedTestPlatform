@@ -49,6 +49,26 @@ class CaseDef:
             raise ValueError(f"Invalid type: {self.type}")
 
 
+def _sanitize_case(raw: dict) -> dict:
+    """将解析后的 YAML 字典标准化——强制关键字段转为字符串。
+
+    处理 YAML 自动类型转换的边界情况：
+    - name: 123 → int 123, 应转为 "123"
+    - step: 步骤-1 → 可能被解析为非字符串
+    """
+    if "name" in raw and not isinstance(raw["name"], str):
+        raw["name"] = str(raw["name"])
+    if "description" in raw and not isinstance(raw["description"], str):
+        raw["description"] = str(raw["description"])
+    for step in raw.get("steps") or []:
+        if isinstance(step, dict):
+            if "step" in step and not isinstance(step["step"], str):
+                step["step"] = str(step["step"])
+            if "description" in step and not isinstance(step["description"], str):
+                step["description"] = str(step["description"])
+    return raw
+
+
 def load_case(yaml_text: str) -> CaseDef:
     """Parse a YAML test case into a CaseDef object."""
     try:
@@ -59,14 +79,11 @@ def load_case(yaml_text: str) -> CaseDef:
     if raw is None:
         raise ValueError("Invalid YAML: empty content")
 
+    raw = _sanitize_case(raw)
+
     name = raw.get("name")
     if not name:
         raise ValueError("Missing required field: name")
-    if not isinstance(name, str):
-        raise ValueError(
-            f"Field 'name' must be a quoted string, got {type(name).__name__} ({name!r}). "
-            "YAML may have auto-converted the value — try wrapping it in quotes: name: \"your-value\""
-        )
 
     case_type = raw.get("type", "")
     if not case_type or case_type not in ("api", "ui", "mixed"):

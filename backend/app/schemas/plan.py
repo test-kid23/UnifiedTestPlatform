@@ -9,6 +9,7 @@ class PlanCreate(BaseModel):
     case_ids: list[int] = Field(default_factory=list)
     retry_count: int = Field(0, ge=0, le=5)
     cron_expression: str | None = None
+    setup_case_id: int | None = None
 
 
 class PlanUpdate(BaseModel):
@@ -17,6 +18,7 @@ class PlanUpdate(BaseModel):
     case_ids: list[int] | None = None
     retry_count: int | None = Field(None, ge=0, le=5)
     cron_expression: str | None = None
+    setup_case_id: int | None = None
 
 
 class PlanResponse(BaseModel):
@@ -27,6 +29,7 @@ class PlanResponse(BaseModel):
     case_ids: list[int]
     retry_count: int
     cron_expression: str | None
+    setup_case_id: int | None = None
     created_by: int
     updated_by: int
     created_at: datetime

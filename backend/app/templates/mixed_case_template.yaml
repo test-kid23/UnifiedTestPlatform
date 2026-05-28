@@ -1,0 +1,29 @@
+name: "混合测试用例"
+type: mixed
+description: "API + UI 混合场景"
+variables:
+  api_base_url: "${env.API_BASE_URL}"
+  ui_base_url: "${env.UI_BASE_URL}"
+steps:
+  - type: api
+    step: "创建订单"
+    request:
+      method: POST
+      url: "${api_base_url}/api/orders"
+      headers:
+        Content-Type: "application/json"
+      json:
+        product_id: 123
+    extract:
+      - name: "order_id"
+        jsonpath: "$.data.order_id"
+    validators:
+      - eq: ["status_code", 200]
+  - type: ui
+    step: "查看订单状态"
+    action: navigate
+    url: "${ui_base_url}/orders/${order_id}"
+  - type: ui
+    step: "验证支付按钮可见"
+    action: assert_visible
+    selector: "button.pay"

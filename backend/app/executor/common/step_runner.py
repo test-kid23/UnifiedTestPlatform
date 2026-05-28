@@ -179,6 +179,7 @@ class StepRunner:
         _dispatch = {
             "api": self._run_api_step,
             "ui": self._run_ui_step,
+            "db": self._run_db_step,
         }
 
         for i, step in enumerate(steps):
@@ -395,3 +396,118 @@ class StepRunner:
                 duration_ms=elapsed,
                 message=str(exc),
             )
+
+    async def _run_db_step(
+        self,
+        step: dict[str, Any],
+        step_order: int,
+        step_started_cls: type,
+        step_completed_cls: type,
+    ) -> AsyncIterator[Any]:
+        """Execute a database query step."""
+        from app.executor.api.extractors import ResponseExtractor
+        from app.executor.db.db_executor import DbExecutor, DbError, ForbiddenError
+
+        connection_raw = str(step.get("connection", ""))
+        query = str(step.get("query", ""))
+        params = step.get("params", {}) or {}
+
+        if not connection_raw:
+            raise ValueError("DB step missing required 'connection' field")
+        if not query:
+            raise ValueError("DB step missing required 'query' field")
+
+        connection = self.context.resolve(connection_raw)
+        description = f"DB: {query[:80]}{'...' if len(query) > 80 else ''}"
+
+        yield step_started_cls(
+            execution_id=0,
+            case_id=0,
+            step_order=step_order,
+            step_type="db",
+            description=description,
+            request_preview={"query": query, "params": params},
+        )
+
+        start = time.perf_counter()
+        db_executor = None
+        try:
+            db_executor = DbExecutor(connection)
+            resolved_params = {
+                k: self.context.resolve(str(v)) if isinstance(v, str) else v
+                for k, v in (params or {}).items()
+            }
+            result = await db_executor.execute(query, resolved_params)
+            elapsed = (time.perf_counter() - start) * 1000.0
+
+            self.context.set_step("RESULT", result)
+
+            extract_rules = step.get("extract", [])
+            extractions_detail: dict = {}
+            if extract_rules:
+                extracted = ResponseExtractor.extract_from(result, extract_rules)
+                for name, value in extracted.items():
+                    self.context.set_step(name, value)
+                    extractions_detail[name] = value
+
+            validator_rules = step.get("validators", [])
+            validations_detail = (
+                _collect_validations(result, validator_rules)
+                if validator_rules
+                else None
+            )
+            if validator_rules:
+                _run_validators(result, validator_rules)
+
+            yield step_completed_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="db",
+                status="passed",
+                duration_ms=elapsed,
+                message=f"{result['rowcount']} row(s) returned",
+                request={"query": query, "params": params},
+                response=result,
+                validations=validations_detail,
+                extractions=extractions_detail if extractions_detail else None,
+            )
+        except ForbiddenError as exc:
+            elapsed = (time.perf_counter() - start) * 1000.0
+            yield step_completed_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="db",
+                status="broken",
+                duration_ms=elapsed,
+                message=str(exc),
+                request={"query": query, "params": params},
+            )
+        except (DbError, ValueError) as exc:
+            elapsed = (time.perf_counter() - start) * 1000.0
+            yield step_completed_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="db",
+                status="broken",
+                duration_ms=elapsed,
+                message=str(exc),
+                request={"query": query, "params": params},
+            )
+        except Exception as exc:
+            elapsed = (time.perf_counter() - start) * 1000.0
+            yield step_completed_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="db",
+                status="broken",
+                duration_ms=elapsed,
+                message=str(exc),
+                request={"query": query, "params": params},
+            )
+        finally:
+            if db_executor:
+                await db_executor.close()

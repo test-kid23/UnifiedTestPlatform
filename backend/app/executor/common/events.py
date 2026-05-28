@@ -65,3 +65,4 @@ class CaseCompleted(ExecutionEvent):
     status: Literal["passed", "failed", "broken"] = "passed"
     duration_ms: float = 0.0
     summary: dict[str, int] = field(default_factory=dict)
+    extracted_vars: dict[str, object] = field(default_factory=dict)

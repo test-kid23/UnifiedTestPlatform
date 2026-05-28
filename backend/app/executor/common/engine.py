@@ -24,6 +24,7 @@ async def execute_plan(
     env_vars: dict[str, Any],
     config: dict[str, Any] | None = None,
     sinks: list[EventSink] | None = None,
+    plan_vars: dict[str, Any] | None = None,
 ) -> AsyncIterator[ExecutionEvent]:
     """Execute a test plan, yielding events for each step/case.
 
@@ -42,6 +43,7 @@ async def execute_plan(
     browser_pool = BrowserPool() if has_ui else None
     runner = StepRunner(http_executor=http_executor, browser_pool=browser_pool)
     runner.context.env_vars = env_vars
+    runner.context.plan_vars = dict(plan_vars) if plan_vars else {}
 
     async def _notify(fn_name: str, event: ExecutionEvent) -> None:
         if sinks:
@@ -91,6 +93,13 @@ async def execute_plan(
             has_failed = any(e.status == "failed" for e in completed)
             has_broken = any(e.status == "broken" for e in completed)
 
+            # Collect extracted vars from all steps for plan-level sharing
+            all_extractions: dict[str, object] = {}
+            for e in completed:
+                if e.extractions:
+                    for k, v in e.extractions.items():
+                        all_extractions[k] = v
+
             if has_broken:
                 status: Literal["passed", "failed", "broken"] = "broken"
             elif has_failed:
@@ -111,6 +120,7 @@ async def execute_plan(
                 status=status,
                 duration_ms=elapsed,
                 summary=summary,
+                extracted_vars=all_extractions,
             )
             yield case_completed
             await _notify("on_case_completed", case_completed)

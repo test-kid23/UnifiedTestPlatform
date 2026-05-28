@@ -19,6 +19,9 @@ class TestPlan(TimestampMixin, Base):
     )
     retry_count: Mapped[int] = mapped_column(Integer, default=0)
     cron_expression: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    setup_case_id: Mapped[int | None] = mapped_column(
+        ForeignKey("test_cases.id", ondelete="SET NULL"), nullable=True
+    )
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     updated_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
 

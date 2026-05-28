@@ -8,6 +8,7 @@ export interface PlanItem {
   case_ids: number[];
   retry_count: number;
   cron_expression: string | null;
+  setup_case_id: number | null;
   created_by: number;
   updated_by: number;
   created_at: string;
@@ -20,6 +21,7 @@ export interface PlanCreate {
   case_ids?: number[];
   retry_count?: number;
   cron_expression?: string | null;
+  setup_case_id?: number | null;
 }
 
 export interface PlanUpdate {
@@ -28,6 +30,7 @@ export interface PlanUpdate {
   case_ids?: number[] | null;
   retry_count?: number | null;
   cron_expression?: string | null;
+  setup_case_id?: number | null;
 }
 
 export async function listPlans(projectId: number): Promise<PlanItem[]> {

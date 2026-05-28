@@ -12,6 +12,7 @@ import {
   Drawer,
   Timeline,
   Spin,
+  Modal,
 } from "antd";
 import {
   ArrowLeftOutlined,
@@ -48,22 +49,22 @@ const TEMPLATES = [
     color: "#6C5CE7",
     yaml: `name: "API 测试用例"
 type: api
-description: API 接口测试
+description: "接口测试"
 variables:
-  base_url: "\${BASE_URL}"
+  base_url: "\${env.API_BASE_URL}"
 steps:
   - type: api
-    step: 发送请求
+    step: "发送请求"
     request:
-      method: POST
+      method: GET
       url: "\${base_url}/api/endpoint"
       headers:
-        Content-Type: application/json
+        Content-Type: "application/json"
       json:
-        key: value
+        key: "value"
     extract:
-      - name: token
-        jsonpath: "$.token"
+      - name: "token"
+        jsonpath: "$.data.token"
     validators:
       - eq: ["status_code", 200]
 `,
@@ -72,33 +73,78 @@ steps:
     name: "UI 基础模板",
     icon: <ChromeOutlined />,
     color: "#52C41A",
-    yaml: `name: UI 测试用例
+    yaml: `name: "UI 测试用例"
 type: ui
-description: UI 自动化测试
+description: "UI 自动化测试"
 variables:
-  base_url: "\${BASE_URL}"
+  base_url: "\${env.UI_BASE_URL}"
 steps:
   - type: ui
-    step: 打开页面
+    step: "打开首页"
     action: navigate
-    url: "\${base_url}"
+    url: "\${base_url}/"
   - type: ui
-    step: 执行操作
+    step: "输入搜索词"
     action: fill
-    selector: "\${SELECTOR}"
-    value: "输入内容"
+    selector: "input[name='q']"
+    value: "测试关键词"
   - type: ui
-    step: 点击按钮
+    step: "点击搜索按钮"
     action: click
-    selector: "button[type=submit]"
+    selector: "button[type='submit']"
   - type: ui
-    step: 验证结果
-    action: assert
-    selector: ".result"
-    text: "预期内容"
+    step: "等待结果加载"
+    action: wait_for_selector
+    selector: ".result-item"
+  - type: ui
+    step: "验证搜索结果"
+    action: assert_text
+    selector: ".result-item"
+    expected: "预期内容"
+`,
+  },
+  {
+    name: "Mixed 混合模板",
+    icon: <MergeCellsOutlined />,
+    color: "#FA8C16",
+    yaml: `name: "混合测试用例"
+type: mixed
+description: "API + UI 混合场景"
+variables:
+  api_base_url: "\${env.API_BASE_URL}"
+  ui_base_url: "\${env.UI_BASE_URL}"
+steps:
+  - type: api
+    step: "创建订单"
+    request:
+      method: POST
+      url: "\${api_base_url}/api/orders"
+      headers:
+        Content-Type: "application/json"
+      json:
+        product_id: 123
+    extract:
+      - name: "order_id"
+        jsonpath: "$.data.order_id"
+    validators:
+      - eq: ["status_code", 200]
+  - type: ui
+    step: "查看订单状态"
+    action: navigate
+    url: "\${ui_base_url}/orders/\${order_id}"
+  - type: ui
+    step: "验证支付按钮可见"
+    action: assert_visible
+    selector: "button.pay"
 `,
   },
 ];
+
+const TEMPLATE_MAP: Record<string, string> = {
+  api: TEMPLATES[0].yaml,
+  ui: TEMPLATES[1].yaml,
+  mixed: TEMPLATES[2].yaml,
+};
 
 // ─── Component ───────────────────────────────────────────
 
@@ -150,8 +196,20 @@ export default function CaseEditor() {
 
   // When user selects a different type, update YAML directly
   const handleTypeChange = useCallback((newType: string) => {
-    setYamlContent((prev) => prev.replace(/^type:\s*\S+/m, `type: ${newType}`));
-  }, []);
+    if (isNew && TEMPLATE_MAP[newType]) {
+      setYamlContent(TEMPLATE_MAP[newType]);
+    } else {
+      Modal.confirm({
+        title: "切换用例类型",
+        content: "切换类型后现有步骤可能不兼容，确定继续吗？",
+        okText: "确定",
+        cancelText: "取消",
+        onOk: () => {
+          setYamlContent((prev) => prev.replace(/^type:\s*\S+/m, `type: ${newType}`));
+        },
+      });
+    }
+  }, [isNew]);
 
   // Fetch existing case data
   useEffect(() => {

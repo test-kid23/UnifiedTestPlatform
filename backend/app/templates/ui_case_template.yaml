@@ -1,0 +1,28 @@
+name: "UI 测试用例"
+type: ui
+description: "UI 自动化测试"
+variables:
+  base_url: "${env.UI_BASE_URL}"
+steps:
+  - type: ui
+    step: "打开首页"
+    action: navigate
+    url: "${base_url}/"
+  - type: ui
+    step: "输入搜索词"
+    action: fill
+    selector: "input[name='q']"
+    value: "测试关键词"
+  - type: ui
+    step: "点击搜索按钮"
+    action: click
+    selector: "button[type='submit']"
+  - type: ui
+    step: "等待结果加载"
+    action: wait_for_selector
+    selector: ".result-item"
+  - type: ui
+    step: "验证搜索结果"
+    action: assert_text
+    selector: ".result-item"
+    expected: "预期内容"

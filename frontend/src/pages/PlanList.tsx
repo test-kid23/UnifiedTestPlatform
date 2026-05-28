@@ -104,6 +104,7 @@ export default function PlanList() {
       name: record.name,
       description: record.description,
       case_ids: record.case_ids,
+      setup_case_id: record.setup_case_id,
     });
     setModalOpen(true);
   };
@@ -202,6 +203,17 @@ export default function PlanList() {
               onPopupScroll={handlePopupScroll}
               filterOption={false}
               options={availableCases.map((c) => ({ value: c.id, label: c.name }))} />
+          </Form.Item>
+          <Form.Item name="setup_case_id" label="前置用例（可选）">
+            <Select
+              placeholder="选择前置用例（如登录获取 token）"
+              allowClear
+              showSearch
+              onSearch={handleSearchCases}
+              onPopupScroll={handlePopupScroll}
+              filterOption={false}
+              options={availableCases.map((c) => ({ value: c.id, label: c.name }))}
+            />
           </Form.Item>
           {collections.length > 0 && (
             <Form.Item label="用例集（可选）">
