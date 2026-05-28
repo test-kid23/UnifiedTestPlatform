@@ -15,7 +15,7 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
-  token: localStorage.getItem("token"),  // backward compat
+  token: null,
   isAuthenticated: false,
   loading: false,
 
@@ -23,10 +23,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ loading: true });
     try {
       const res = await authApi.login(username, password);
-      // Token is now set via httpOnly cookie; keep token in state for WebSocket URLs
       set({
         user: res.user,
-        token: res.access_token,
         isAuthenticated: true,
         loading: false,
       });
@@ -42,7 +40,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       const res = await authApi.register(username, email, password);
       set({
         user: res.user,
-        token: res.access_token,
         isAuthenticated: true,
         loading: false,
       });
@@ -58,7 +55,6 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch {
       // ignore errors during logout
     }
-    localStorage.removeItem("token");
     set({ user: null, token: null, isAuthenticated: false });
   },
 
@@ -67,7 +63,6 @@ export const useAuthStore = create<AuthState>((set) => ({
       const user = await authApi.getMe();
       set({ user, isAuthenticated: true });
     } catch {
-      localStorage.removeItem("token");
       set({ user: null, token: null, isAuthenticated: false });
     }
   },

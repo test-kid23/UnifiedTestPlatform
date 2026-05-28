@@ -1,7 +1,7 @@
 import json
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -79,6 +79,7 @@ async def get_execution_detail(
 @router.get("", response_model=APIResponse[list[ExecutionResponse]])
 async def list_executions(
     project_id: int,
+    limit: int = Query(200, ge=1, le=500),
     member: ProjectMember = Depends(get_project_member),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> APIResponse[list[ExecutionResponse]]:
@@ -86,7 +87,7 @@ async def list_executions(
         select(Execution)
         .where(Execution.project_id == project_id)
         .order_by(Execution.created_at.desc())
-        .limit(50)
+        .limit(limit)
     )
     items = list(result.scalars().all())
     return APIResponse.ok(data=[ExecutionResponse.model_validate(e) for e in items])

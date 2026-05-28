@@ -15,6 +15,7 @@ export interface CaseResponse {
   is_latest: boolean;
   created_by: number;
   updated_by: number;
+  created_by_username?: string;
   created_at: string;
   updated_at: string;
 }

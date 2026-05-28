@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Form,
   Input,
@@ -23,8 +23,18 @@ export default function Login() {
   const [registerForm] = Form.useForm();
   const { message } = App.useApp();
   const navigate = useNavigate();
-  const { login, register, loading } = useAuthStore();
+  const { login, register, loading, isAuthenticated } = useAuthStore();
   const intl = useIntl();
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate("/projects", { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
+
+  if (isAuthenticated) {
+    return null;
+  }
 
   const handleLogin = async (values: { username: string; password: string }) => {
     try {

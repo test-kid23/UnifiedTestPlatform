@@ -19,8 +19,9 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import { useCaseStore } from "../stores/useCaseStore";
 import type { CaseResponse } from "../api/cases";
-import { executeCase, getTags, listCases } from "../api/cases";
+import { executeCase, getTags } from "../api/cases";
 import * as collectionsApi from "../api/collections";
+import CaseSelector from "../components/business/CaseSelector";
 
 // ─── Constants ───────────────────────────────────────────
 
@@ -179,15 +180,6 @@ export default function CaseList() {
   const [collEditing, setCollEditing] = useState<collectionsApi.CollectionResponse | null>(null);
   const [collForm] = Form.useForm();
   const [collSubmitting, setCollSubmitting] = useState(false);
-  const [collCases, setCollCases] = useState<{ id: number; name: string }[]>([]);
-
-  const fetchCasesForSelect = useCallback(async () => {
-    if (!projectId) return;
-    try {
-      const result = await listCases(projectId, { size: 200 });
-      setCollCases(result.items.map(c => ({ id: c.id, name: c.name })));
-    } catch { /* empty */ }
-  }, [projectId]);
 
   const fetchCollections = useCallback(async () => {
     if (!projectId) return;
@@ -196,9 +188,9 @@ export default function CaseList() {
 
   useEffect(() => { fetchCollections(); }, [fetchCollections]);
 
-  const handleOpenCollCreate = () => { setCollEditing(null); collForm.resetFields(); setCollModalOpen(true); fetchCasesForSelect(); };
+  const handleOpenCollCreate = () => { setCollEditing(null); collForm.resetFields(); setCollModalOpen(true); };
   const handleOpenCollEdit = (c: collectionsApi.CollectionResponse) => {
-    setCollEditing(c); collForm.setFieldsValue({ name: c.name, description: c.description, case_ids: c.case_ids }); setCollModalOpen(true); fetchCasesForSelect();
+    setCollEditing(c); collForm.setFieldsValue({ name: c.name, description: c.description, case_ids: c.case_ids }); setCollModalOpen(true);
   };
   const handleCollSubmit = async () => {
     const values = await collForm.validateFields();
@@ -477,9 +469,7 @@ export default function CaseList() {
             <Input.TextArea rows={2} />
           </Form.Item>
           <Form.Item name="case_ids" label={intl.formatMessage({ id: "plan.cases" })}>
-            <Select mode="multiple" showSearch
-              filterOption={(input, option) => (option?.label as string || "").toLowerCase().includes(input.toLowerCase())}
-              options={collCases.map(c => ({ value: c.id, label: c.name }))} />
+            <CaseSelector projectId={projectId} />
           </Form.Item>
         </Form>
       </Modal>
@@ -523,9 +513,10 @@ function CaseCard({ caseData, index, onRun, onEdit, onDelete, onClick }: CaseCar
       <div style={cardLeftBarStyle(typeConfig.color)} />
 
       <div style={cardBodyStyle}>
-        {/* Header: icon + name + type */}
+        {/* Header: icon + name + type + id + version */}
         <div style={cardHeaderStyle}>
           <Space size={8}>
+            <Tag color="default"># {caseData.id}</Tag>
             <span style={{ color: typeConfig.color, fontSize: 16 }}>
               {typeConfig.icon}
             </span>
@@ -538,6 +529,9 @@ function CaseCard({ caseData, index, onRun, onEdit, onDelete, onClick }: CaseCar
             >
               {typeConfig.label}
             </Tag>
+            <span style={{ color: "#bfbfbf", fontSize: 11 }}>
+              v{caseData.version}
+            </span>
           </Space>
 
           {/* Timestamp */}
@@ -561,7 +555,7 @@ function CaseCard({ caseData, index, onRun, onEdit, onDelete, onClick }: CaseCar
           )}
         </div>
 
-        {/* Footer: tags + version + actions */}
+        {/* Footer: tags + time + creator + actions */}
         <div
           style={{
             display: "flex",
@@ -570,21 +564,24 @@ function CaseCard({ caseData, index, onRun, onEdit, onDelete, onClick }: CaseCar
             marginTop: 4,
           }}
         >
-          <Space size={4}>
+          <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
             {tagList.length > 0 && (
-              <>
+              <Space size={4}>
                 <TagsOutlined style={{ color: "#bfbfbf", fontSize: 12 }} />
                 {tagList.map((tag) => (
                   <Tag key={tag} style={{ margin: 0, fontSize: 11, borderRadius: 4 }}>
                     {tag}
                   </Tag>
                 ))}
-              </>
+              </Space>
             )}
-            <span style={{ color: "#bfbfbf", fontSize: 11 }}>
-              v{caseData.version}
+            <span style={{ color: "#8c8c8c", fontSize: 11 }}>
+              {new Date(caseData.created_at).toLocaleString("zh-CN")}
             </span>
-          </Space>
+            <span style={{ color: "#8c8c8c", fontSize: 11 }}>
+              {caseData.created_by_username || "--"}
+            </span>
+          </div>
 
           {/* Actions */}
           <div

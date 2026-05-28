@@ -1,5 +1,6 @@
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.exceptions import NotFoundError
 from app.models.case_version import CaseVersion
@@ -23,7 +24,9 @@ class CaseService:
         page: int = 1,
         size: int = 20,
     ) -> tuple[list[TestCase], int]:
-        query = select(TestCase).where(TestCase.project_id == project_id)
+        query = select(TestCase).where(
+            TestCase.project_id == project_id
+        ).options(selectinload(TestCase.creator))
         count_query = select(func.count()).select_from(TestCase).where(
             TestCase.project_id == project_id
         )
@@ -85,7 +88,7 @@ class CaseService:
 
     async def get(self, case_id: int) -> TestCase:
         result = await self.db.execute(
-            select(TestCase).where(TestCase.id == case_id)
+            select(TestCase).where(TestCase.id == case_id).options(selectinload(TestCase.creator))
         )
         case = result.scalar_one_or_none()
         if case is None:
@@ -189,7 +192,6 @@ class CaseService:
         from app.executor.common.engine import execute_plan
         from app.executor.common.events import CaseCompleted, StepCompleted, StepStarted
         from app.executor.common.loader import load_case
-        from app.services.report_service import ReportService
         from app.services.ws_manager import execution_ws
 
         logger = structlog.get_logger(__name__)
@@ -369,7 +371,6 @@ class CaseService:
                         "error": str(exc),
                     })
 
-            ReportService.generate(execution_id)
         except Exception:
             logger.error(
                 "Background task for case execution failed",

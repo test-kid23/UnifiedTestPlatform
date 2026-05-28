@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
-  Table, Button, Space, Modal, Form, Input, Select, App, Typography, Popconfirm, Tag, Divider,
+  Table, Button, Space, Modal, Form, Input, Select, App, Typography, Popconfirm, Tag,
 } from "antd";
 import {
   PlusOutlined, PlayCircleOutlined, EditOutlined, DeleteOutlined, ThunderboltOutlined,
@@ -9,8 +9,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useIntl, FormattedMessage } from "react-intl";
 import type { PlanItem, PlanCreate } from "../api/plans";
 import * as plansApi from "../api/plans";
-import * as casesApi from "../api/cases";
 import * as collectionsApi from "../api/collections";
+import CaseSelector from "../components/business/CaseSelector";
 
 const { Title } = Typography;
 
@@ -23,11 +23,6 @@ export default function PlanList() {
 
   const [plans, setPlans] = useState<PlanItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [availableCases, setAvailableCases] = useState<{ id: number; name: string }[]>([]);
-  const [casePage, setCasePage] = useState(1);
-  const [caseSearch, setCaseSearch] = useState("");
-  const caseSeqRef = useRef(0);
-  const loadingCasesRef = useRef(false);
   const [collections, setCollections] = useState<collectionsApi.CollectionResponse[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<PlanItem | null>(null);
@@ -42,45 +37,13 @@ export default function PlanList() {
     finally { setLoading(false); }
   }, [projectId, message]);
 
-  const fetchCases = useCallback(async (page: number, search: string) => {
-    if (!projectId || loadingCasesRef.current) return;
-    const seq = ++caseSeqRef.current;
-    loadingCasesRef.current = true;
-    try {
-      const result = await casesApi.listCases(projectId, { page, size: 50, ...(search ? { search } : {}) });
-      if (seq !== caseSeqRef.current) return;
-      const mapped = result.items.map((c) => ({ id: c.id, name: c.name }));
-      if (page === 1) {
-        setAvailableCases(mapped);
-      } else {
-        setAvailableCases((prev) => [...prev, ...mapped]);
-      }
-    } catch { /* non-critical */ }
-    finally { loadingCasesRef.current = false; }
-  }, [projectId]);
-
   const fetchCollections = useCallback(async () => {
     if (!projectId) return;
     try { setCollections(await collectionsApi.listCollections(projectId)); }
     catch { /* non-critical */ }
   }, [projectId]);
 
-  useEffect(() => { fetchPlans(); fetchCases(1, ""); fetchCollections(); }, [fetchPlans, fetchCases, fetchCollections]);
-
-  const handleSearchCases = useCallback((keyword: string) => {
-    setCaseSearch(keyword);
-    setCasePage(1);
-    fetchCases(1, keyword);
-  }, [fetchCases]);
-
-  const handlePopupScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
-    const el = e.target as HTMLDivElement;
-    if (el.scrollHeight - el.scrollTop <= el.clientHeight + 10) {
-      const nextPage = casePage + 1;
-      setCasePage(nextPage);
-      fetchCases(nextPage, caseSearch);
-    }
-  }, [casePage, caseSearch, fetchCases]);
+  useEffect(() => { fetchPlans(); fetchCollections(); }, [fetchPlans, fetchCollections]);
 
   const handleCollectionSelect = useCallback((collectionId: number) => {
     const col = collections.find((c) => c.id === collectionId);
@@ -197,23 +160,10 @@ export default function PlanList() {
             <Input.TextArea placeholder={intl.formatMessage({ id: "plan.description" })} rows={2} />
           </Form.Item>
           <Form.Item name="case_ids" label={intl.formatMessage({ id: "plan.cases" })}>
-            <Select mode="multiple" placeholder={intl.formatMessage({ id: "plan.cases" })}
-              showSearch
-              onSearch={handleSearchCases}
-              onPopupScroll={handlePopupScroll}
-              filterOption={false}
-              options={availableCases.map((c) => ({ value: c.id, label: c.name }))} />
+            <CaseSelector projectId={projectId} />
           </Form.Item>
           <Form.Item name="setup_case_id" label="前置用例（可选）">
-            <Select
-              placeholder="选择前置用例（如登录获取 token）"
-              allowClear
-              showSearch
-              onSearch={handleSearchCases}
-              onPopupScroll={handlePopupScroll}
-              filterOption={false}
-              options={availableCases.map((c) => ({ value: c.id, label: c.name }))}
-            />
+            <CaseSelector projectId={projectId} mode="single" />
           </Form.Item>
           {collections.length > 0 && (
             <Form.Item label="用例集（可选）">

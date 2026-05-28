@@ -32,6 +32,7 @@ class CaseResponse(BaseModel):
     is_latest: bool
     created_by: int
     updated_by: int
+    created_by_username: str | None = None
     created_at: datetime
     updated_at: datetime
 

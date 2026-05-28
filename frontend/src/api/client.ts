@@ -6,15 +6,6 @@ const client = axios.create({
   withCredentials: true,
 });
 
-// Request interceptor: inject JWT from localStorage (backward compat)
-client.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
 // Response interceptor: unwrap data, handle 401
 client.interceptors.response.use(
   (response) => {
@@ -29,8 +20,8 @@ client.interceptors.response.use(
   },
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem("token");
-      if (window.location.pathname !== "/login") {
+      const isAuthMe = error.config?.url?.endsWith("/auth/me");
+      if (!isAuthMe && window.location.pathname !== "/login") {
         window.location.href = "/login";
       }
     }

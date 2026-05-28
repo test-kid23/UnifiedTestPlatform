@@ -4,6 +4,7 @@ export interface ExecutionItem {
   id: number;
   project_id: number;
   plan_id: number | null;
+  case_id: number | null;
   status: string;
   total_cases: number;
   passed_cases: number;
@@ -72,8 +73,8 @@ export interface ExecutionDetail {
   cases: CaseResult[];
 }
 
-export async function listExecutions(projectId: number): Promise<ExecutionItem[]> {
-  return client.get(`/projects/${projectId}/executions`);
+export async function listExecutions(projectId: number, limit: number = 200): Promise<ExecutionItem[]> {
+  return client.get(`/projects/${projectId}/executions`, { params: { limit } });
 }
 
 export async function getExecutionDetail(projectId: number, executionId: number): Promise<ExecutionDetail> {

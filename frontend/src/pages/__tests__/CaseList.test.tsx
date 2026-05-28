@@ -117,7 +117,7 @@ describe("CaseList", () => {
     mockStoreState({ cases: [], loading: false });
     renderInRoute("/1/cases");
 
-    // Reset call count from initial render
+    // Reset call count from initial render (CaseSelector fetches on mount)
     vi.mocked(casesApi.listCases).mockClear();
 
     // Switch to collections tab
@@ -126,9 +126,9 @@ describe("CaseList", () => {
     // Click "新建集合"
     fireEvent.click(screen.getByText("新建集合"));
 
-    // Verify listCases was called to populate the dropdown
+    // CaseSelector calls listCases with paginated params
     await waitFor(() => {
-      expect(casesApi.listCases).toHaveBeenCalledWith(1, { size: 200 });
+      expect(casesApi.listCases).toHaveBeenCalledWith(1, { page: 1, size: 50 });
     });
   });
 });

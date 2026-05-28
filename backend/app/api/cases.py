@@ -170,9 +170,11 @@ async def get_case_version(
 
 def _case_to_response(case) -> CaseResponse:
     """Build CaseResponse with tag_names from M2M association."""
-    tag_names = [t.name for t in (case.tag_associations or [])] if hasattr(case, "tag_associations") else []
+    tag_names = [t.name for t in (case.tag_associations or [])] \
+        if hasattr(case, "tag_associations") else []
     resp = CaseResponse.model_validate(case)
     resp.tag_names = tag_names if tag_names else (
         [t.strip() for t in (case.tags or "").split(",") if t.strip()]
     )
+    resp.created_by_username = case.creator.username if case.creator else "未知用户"
     return resp
