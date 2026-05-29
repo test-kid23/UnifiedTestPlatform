@@ -1,6 +1,6 @@
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -135,9 +135,10 @@ class PlanService:
         """
         # Re-fetch in background (new session)
         from app.core.db import AsyncSessionLocal
+        from app.executor.common.allure_writer import AllureWriter
         from app.executor.common.engine import execute_plan
-        from app.executor.common.events import CaseCompleted, StepCompleted, StepStarted
         from app.executor.common.event_handler import ExecutionEventHandler
+        from app.executor.common.events import CaseCompleted, StepCompleted, StepStarted
         from app.executor.common.loader import load_case
         async with AsyncSessionLocal() as session:
             plan = await session.get(TestPlan, plan_id)
@@ -147,6 +148,8 @@ class PlanService:
 
             execution.status = "running"
             await session.commit()
+
+            allure_writer = AllureWriter(execution_id=str(execution_id))
 
             # 从数据库加载该项目环境变量（只查询一次，所有用例共享）
             from app.models.environment_variable import EnvironmentVariable
@@ -184,7 +187,8 @@ class PlanService:
                                 "variables": setup_def.variables,
                             }
                             async for event in execute_plan(
-                                execution_id, [setup_dict], env_vars, plan_vars={}
+                                execution_id, [setup_dict], env_vars, plan_vars={},
+                                sinks=[allure_writer],
                             ):
                                 if isinstance(event, CaseCompleted):
                                     shared_plan_vars = dict(event.extracted_vars)
@@ -256,7 +260,8 @@ class PlanService:
 
                 try:
                     async for event in execute_plan(
-                        execution_id, current_cases, env_vars, plan_vars=shared_plan_vars
+                        execution_id, current_cases, env_vars, plan_vars=shared_plan_vars,
+                        sinks=[allure_writer],
                     ):
                         if isinstance(event, StepStarted):
                             case_name = next(

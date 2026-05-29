@@ -6,6 +6,12 @@ from pathlib import Path
 from pytest import MonkeyPatch
 
 from app.executor.common.allure_writer import AllureWriter, settings
+from app.executor.common.events import (
+    CaseCompleted,
+    CaseStarted,
+    StepCompleted,
+    StepStarted,
+)
 
 
 class TestAllureWriter:
@@ -44,3 +50,42 @@ class TestAllureWriter:
         result_file = next((tmp_path / "exec-2").rglob("*-result.json"))
         data = json.loads(result_file.read_text(encoding="utf-8"))
         assert data["status"] == "passed"
+
+    async def test_event_sink_protocol(
+        self, tmp_path: Path, monkeypatch: MonkeyPatch
+    ) -> None:
+        """Verify AllureWriter works as an EventSink receiving engine events."""
+        monkeypatch.setattr(settings, "allure_results_dir", str(tmp_path))
+        writer = AllureWriter(execution_id="exec-3")
+
+        await writer.on_case_started(CaseStarted(
+            execution_id=3, case_id=1, name="登录测试", total_steps=2,
+        ))
+        await writer.on_step_started(StepStarted(
+            execution_id=3, case_id=1, step_order=1,
+            step_type="api", description="POST /login",
+        ))
+        await writer.on_step_completed(StepCompleted(
+            execution_id=3, case_id=1, step_order=1,
+            step_type="api", status="passed", duration_ms=150.0,
+            request={"method": "POST", "url": "/login"},
+        ))
+        await writer.on_step_started(StepStarted(
+            execution_id=3, case_id=1, step_order=2,
+            step_type="api", description="断言响应",
+        ))
+        await writer.on_step_completed(StepCompleted(
+            execution_id=3, case_id=1, step_order=2,
+            step_type="api", status="failed", duration_ms=5.0,
+        ))
+        await writer.on_case_completed(CaseCompleted(
+            execution_id=3, case_id=1, status="failed",
+            duration_ms=155.0, summary={"passed": 1, "failed": 1},
+        ))
+
+        results = list((tmp_path / "exec-3").glob("*-result.json"))
+        assert len(results) == 1
+        data = json.loads(results[0].read_text(encoding="utf-8"))
+        assert data["name"] == "登录测试"
+        assert data["status"] == "failed"
+        assert len(data["steps"]) == 2

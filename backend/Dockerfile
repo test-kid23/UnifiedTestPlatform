@@ -2,10 +2,14 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# Install system dependencies
+# Install system dependencies including Allure CLI
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -sL https://github.com/allure-framework/allure2/releases/download/2.30.0/allure-2.30.0.tgz -o /tmp/allure.tgz \
+    && tar -xzf /tmp/allure.tgz -C /opt/ \
+    && ln -s /opt/allure-2.30.0/bin/allure /usr/local/bin/allure \
+    && rm /tmp/allure.tgz
 
 # Install Poetry
 RUN pip install poetry==1.8.5
