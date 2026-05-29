@@ -77,4 +77,4 @@ poetry run alembic upgrade head
 
 ---
 
-> 项目进度: ~97% | 分支: `core-rebuild`
+> 项目进度: ~80% | 分支: `dev`
