@@ -165,7 +165,8 @@ async def action_wait_for_selector(page: Page, **kwargs: object) -> dict[str, ob
     """Wait for a selector to appear in the DOM."""
     selector = str(kwargs["selector"])
     timeout = float(kwargs.get("timeout", 30000))  # type: ignore[arg-type]
-    await page.wait_for_selector(selector, timeout=timeout)
+    locator = resolve_selector(page, selector)
+    await locator.first.wait_for(timeout=timeout)
     return {"status": "passed", "message": f"Selector {selector} appeared"}
 
 

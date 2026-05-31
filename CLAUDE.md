@@ -6,7 +6,8 @@
 ## Quick Start
 ```bash
 docker compose up -d mysql                              # Start MySQL
-cd backend && poetry install && poetry run alembic upgrade head
+cd backend && poetry install && poetry run playwright install chromium && poetry run alembic upgrade head
+# Windows UI execution: omit --reload (event loop incompatibility with Playwright subprocess)
 poetry run uvicorn app.main:app --reload                # :8000
 cd frontend && npm install && npm run dev               # :5173
 cd backend && poetry run pscli run case samples/health_check.yaml

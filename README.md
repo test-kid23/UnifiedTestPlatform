@@ -6,17 +6,53 @@
 
 ## 快速开始
 
+### 前置条件
+
+- Python 3.12+ · Poetry 1.8+ · Node.js 20+ · Docker
+
+### 一键启动（Docker）
+
 ```bash
-# 一键启动
 docker compose up -d
+```
 
-# 开发模式
+### 开发模式
+
+```bash
+# 1. 启动 MySQL
 docker compose up -d mysql
-cd backend && poetry install && poetry run alembic upgrade head
-poetry run uvicorn app.main:app --reload --port 8000
-cd frontend && npm install && npm run dev
 
-# CLI
+# 2. 安装后端依赖
+cd backend
+cp .env.example .env        # 首次需要创建 .env（已内置开发环境默认值）
+poetry install
+
+# 3. 安装 Playwright 浏览器（录制/UI 执行依赖）
+poetry run playwright install chromium
+
+# 4. 数据库迁移
+poetry run alembic upgrade head
+
+# 5. 启动后端
+poetry run uvicorn app.main:app --reload --port 8000
+
+# 6. 启动前端（另一个终端）
+cd frontend && npm install && npm run dev
+```
+
+访问 http://localhost:5173 即可使用。
+
+> **注意**：`.env` 中的 `UTP_JWT_SECRET_KEY` 必须设置且不能使用默认值 `change-me-in-production`，否则后端启动会报错。开发环境可使用任意字符串，生产环境请生成随机密钥。
+
+> **Windows 用户注意**：如果执行 UI 用例时报 `NotImplementedError`（Playwright 子进程创建失败），请去掉 `--reload` 参数启动：
+> ```bash
+> poetry run uvicorn app.main:app --port 8000
+> ```
+> 这是因为 uvicorn 的 reloader 在 Windows 上可能使用不支持子进程的事件循环，与 Playwright 冲突。
+
+### CLI
+
+```bash
 cd backend && poetry run pscli run case samples/health_check.yaml
 ```
 
@@ -73,7 +109,8 @@ poetry run alembic upgrade head
 - [README.html](README.html) — 交互式项目文档
 - [环境变量 & Token 共享指南](docs/env_variables_guide.md)
 - [DB 步骤使用文档](docs/db_step_usage.md)
-- [审查报告](docs/2026-05-25-taptest-review-report.md)
+- [架构审查报告](docs/UTP_审查报告.md)
+- [分步优化实施方案](docs/UTP_优化实施方案.md)
 
 ---
 

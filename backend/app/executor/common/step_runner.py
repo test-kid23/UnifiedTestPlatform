@@ -30,13 +30,22 @@ def _resolve_validator_arg(arg: object, response: dict[str, Any]) -> object:
 
 
 def _format_exception_chain(exc: Exception) -> str:
-    """Build a detailed error message from an exception chain.
+    """Build a detailed error message including traceback and cause chain.
 
-    Walks the __cause__ chain to surface root causes like SSL errors,
-    connection refused, DNS failures, etc. Duplicate (type, message) pairs
-    are skipped since httpx/httpcore often wrap the same error multiple times.
+    Includes the full traceback and walks the __cause__ chain to surface
+    root causes like SSL errors, connection refused, DNS failures, etc.
+    Duplicate (type, message) pairs are skipped since httpx/httpcore often
+    wrap the same error multiple times.
     """
+    import traceback
+
     parts: list[str] = []
+
+    # 添加完整 traceback
+    tb_lines = traceback.format_exception(type(exc), exc, exc.__traceback__)
+    parts.append("".join(tb_lines).strip())
+
+    # 遍历 __cause__ 链
     seen: set[tuple[str, str]] = set()
     current: BaseException | None = exc
     while current is not None:
@@ -50,7 +59,21 @@ def _format_exception_chain(exc: Exception) -> str:
             else:
                 parts.append(cls_name)
         current = current.__cause__
-    return " | ".join(parts) if parts else str(exc)
+    return "\n".join(parts) if parts else str(exc)
+
+
+def _build_ui_error_message(
+    error: str, debug_info: dict[str, str | None], action_name: str
+) -> str:
+    """Build an enhanced error message for a UI step failure.
+
+    Includes the page URL (if available) for immediate context, helping
+    developers understand which page was active when the error occurred.
+    """
+    parts: list[str] = [f"[{action_name}] {error}"]
+    if debug_info.get("url"):
+        parts.append(f"(URL: {debug_info['url']})")
+    return " ".join(parts)
 
 
 def _run_validators(
@@ -337,33 +360,69 @@ class StepRunner:
         step_started_cls: type,
         step_completed_cls: type,
     ) -> AsyncIterator[Any]:
-        """Execute a single UI step."""
+        """Execute a single UI step.
+
+        整个方法包裹在一个统一的 try/except 中，确保 start_case() 失败、
+        action 缺失等异常都能生成 StepCompleted(broken) 事件并附带完整错误信息，
+        而不是让异常穿透到 case_service.py 顶层，导致前端只看到 "broken" 而无详情。
+        """
+        import structlog
+
+        logger = structlog.get_logger(__name__)
+
         action = step.get("action", "")
-        if not action:
-            raise ValueError("UI step missing required 'action' field")
+        description = str(action) if action else "(no action)"
 
-        if self._ui_executor is None:
-            self._ui_executor = UiExecutor(self.browser)
-            await self._ui_executor.start_case()
-
-        yield step_started_cls(
-            execution_id=0,
-            case_id=0,
-            step_order=step_order,
-            step_type="ui",
-            description=str(action),
-        )
+        # 先尝试 yield StepStarted，如果这一步都失败也记录
+        try:
+            yield step_started_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="ui",
+                description=description,
+            )
+        except Exception as exc:
+            # StepStarted 本身失败（极罕见），无法继续，记录并放弃此步骤
+            logger.error(
+                "Failed to yield StepStarted for UI step",
+                step_order=step_order,
+                action=action,
+                exc_info=True,
+            )
+            yield step_completed_cls(
+                execution_id=0,
+                case_id=0,
+                step_order=step_order,
+                step_type="ui",
+                status="broken",
+                duration_ms=0.0,
+                message=f"[{action}] StepStarted failed: {_format_exception_chain(exc)}",
+            )
+            return
 
         start = time.perf_counter()
         try:
+            # 校验 action 并初始化 UI 执行器（首次调用时创建浏览器上下文）
+            if not action:
+                raise ValueError("UI step missing required 'action' field")
+
+            if self._ui_executor is None:
+                if self.browser is None:
+                    raise RuntimeError(
+                        "UI step requires a browser pool, but none was configured. "
+                        "Ensure the test case type includes 'ui' steps."
+                    )
+                self._ui_executor = UiExecutor(self.browser)
+                await self._ui_executor.start_case()
+
             result = await self._ui_executor.execute_step(step, self.context)
             elapsed = (time.perf_counter() - start) * 1000.0
             msg = str(result.get("message", "OK"))
             raw_status = str(result.get("status", "passed"))
 
-            status = "passed"
-            if raw_status == "failed":
-                status = "failed"
+            valid_statuses = frozenset({"passed", "failed", "broken", "skipped"})
+            status = raw_status if raw_status in valid_statuses else "passed"
 
             yield step_completed_cls(
                 execution_id=0,
@@ -376,6 +435,14 @@ class StepRunner:
             )
         except AssertionError as exc:
             elapsed = (time.perf_counter() - start) * 1000.0
+            debug_info = await self._capture_ui_debug_safe(action)
+            msg = _build_ui_error_message(str(exc), debug_info, action)
+            logger.warning(
+                "UI step assertion failed",
+                step_order=step_order,
+                action=action,
+                error=str(exc),
+            )
             yield step_completed_cls(
                 execution_id=0,
                 case_id=0,
@@ -383,10 +450,22 @@ class StepRunner:
                 step_type="ui",
                 status="failed",
                 duration_ms=elapsed,
-                message=str(exc),
+                message=msg,
+                screenshot_path=debug_info.get("screenshot_path"),
             )
         except Exception as exc:
             elapsed = (time.perf_counter() - start) * 1000.0
+            debug_info = await self._capture_ui_debug_safe(action)
+            error_msg = _format_exception_chain(exc)
+            msg = _build_ui_error_message(error_msg, debug_info, action)
+            # 记录完整 traceback 到日志，方便后台排查
+            logger.error(
+                "UI step execution error",
+                step_order=step_order,
+                action=action,
+                error=error_msg,
+                exc_info=True,
+            )
             yield step_completed_cls(
                 execution_id=0,
                 case_id=0,
@@ -394,8 +473,22 @@ class StepRunner:
                 step_type="ui",
                 status="broken",
                 duration_ms=elapsed,
-                message=str(exc),
+                message=msg,
+                screenshot_path=debug_info.get("screenshot_path"),
             )
+
+    async def _capture_ui_debug_safe(self, action: str = "") -> dict[str, str | None]:
+        """安全获取 UI 调试信息，即使 _ui_executor 未初始化也不会报错。
+
+        如果 _ui_executor 为 None（如 start_case 失败），返回包含 action 信息的兜底数据。
+        """
+        if self._ui_executor is None:
+            return {
+                "url": None,
+                "screenshot_path": None,
+                "error": f"UiExecutor not initialized for action '{action}'",
+            }
+        return await self._ui_executor.capture_debug_info()
 
     async def _run_db_step(
         self,

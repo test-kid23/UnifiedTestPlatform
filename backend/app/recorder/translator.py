@@ -59,21 +59,32 @@ class ActionTranslator:
         value = parsed[1] if len(parsed) >= self._MIN_ARGS_FOR_VALUE else None
 
         return {
+            "type": "ui",
             "action": action,
             "selector": selector,
             "value": value,
         }
 
     def generate_yaml(self, steps: list[dict[str, Any]], name: str, base_url: str) -> str:
-        """Generate a YAML test case string from recorded steps."""
+        """Generate a YAML test case string from recorded steps.
+
+        Ensures each step has type='ui' since the browser recording events
+        only carry action/selector/value without a step type.
+        """
         import yaml  # type: ignore[import-untyped]
+
+        normalized_steps: list[dict[str, Any]] = []
+        for step in steps:
+            s = dict(step)
+            s.setdefault("type", "ui")
+            normalized_steps.append(s)
 
         doc: dict[str, Any] = {
             "name": name,
             "description": "Playwright recording",
             "type": "ui",
             "base_url": base_url,
-            "steps": steps,
+            "steps": normalized_steps,
         }
 
         return str(

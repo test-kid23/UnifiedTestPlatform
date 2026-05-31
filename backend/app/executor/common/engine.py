@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import time
+import traceback
 from collections.abc import AsyncIterator
 from typing import Any, Literal
 
@@ -16,6 +17,70 @@ from app.executor.common.events import (
 )
 from app.executor.common.step_runner import StepRunner
 from app.executor.ui.browser_pool import BrowserPool
+
+
+def _format_browser_error(exc: Exception) -> str:
+    """Build a user-friendly error message for browser startup failures.
+
+    Detects common Playwright/Chromium startup issues and provides
+    actionable hints alongside the raw error message.
+    """
+    msg = str(exc)
+    hints: list[str] = []
+
+    if "executable doesn't exist" in msg or "Executable doesn't exist" in msg:
+        hints.append(
+            "Chromium 浏览器未安装。请在服务器上运行: playwright install chromium"
+        )
+    if "libgbm" in msg or "libgbm.so" in msg:
+        hints.append(
+            "缺少系统依赖 libgbm。请在 Dockerfile 中添加 libgbm1，"
+            "或在宿主机上安装: apt-get install -y libgbm1"
+        )
+    if "Target closed" in msg:
+        hints.append(
+            "浏览器进程意外退出。可能原因是缺少系统依赖库（如 libnss3, libx11-xcb1 等），"
+            "或内存不足导致浏览器被 OOM Killer 终止。"
+        )
+    if "connect ECONNREFUSED" in msg or "Protocol error" in msg:
+        hints.append(
+            "无法连接到浏览器进程。确认 Playwright 已安装且浏览器版本与驱动匹配: "
+            "playwright install --force chromium"
+        )
+
+    if hints:
+        return f"{msg}\n可能原因: {'; '.join(hints)}"
+    return msg
+
+
+def _format_exception_chain(exc: Exception) -> str:
+    """Build a detailed error message including traceback and cause chain.
+
+    Includes the full traceback and walks the __cause__ chain to surface
+    root causes like SSL errors, connection refused, DNS failures, etc.
+    """
+    parts: list[str] = []
+
+    # 添加完整 traceback
+    tb_lines = traceback.format_exception(type(exc), exc, exc.__traceback__)
+    parts.append("".join(tb_lines).strip())
+
+    # 遍历 __cause__ 链，补充根因信息
+    seen: set[tuple[str, str]] = set()
+    current: BaseException | None = exc.__cause__
+    while current is not None:
+        cls_name = type(current).__name__
+        cause_msg = str(current)
+        key = (cls_name, cause_msg)
+        if key not in seen:
+            seen.add(key)
+            if cause_msg:
+                parts.append(f"Caused by: {cls_name}: {cause_msg}")
+            else:
+                parts.append(f"Caused by: {cls_name}")
+        current = current.__cause__
+
+    return "\n".join(parts)
 
 
 async def execute_plan(
@@ -51,9 +116,43 @@ async def execute_plan(
                 with contextlib.suppress(Exception):
                     await getattr(sink, fn_name)(event)
 
-    try:
-        if browser_pool:
+    import structlog
+
+    logger = structlog.get_logger(__name__)
+
+    # 启动浏览器（如有 UI 步骤）
+    if browser_pool:
+        try:
             await browser_pool.start()
+        except Exception as exc:
+            # 浏览器启动失败：生成 broken 的 CaseCompleted 事件，不再继续执行
+            logger.error(
+                "BrowserPool.start() failed, all UI cases will be broken",
+                execution_id=execution_id,
+                exc_info=True,
+            )
+            for case in cases:
+                case_id = case.get("id", 0)
+                steps = case.get("steps", [])
+                broken_completed = CaseCompleted(
+                    execution_id=execution_id,
+                    case_id=case_id,
+                    status="broken",
+                    duration_ms=0.0,
+                    summary={
+                        "total": len(steps),
+                        "passed": 0,
+                        "failed": 0,
+                        "broken": len(steps),
+                        "error": _format_browser_error(exc),
+                    },
+                    extracted_vars={},
+                )
+                yield broken_completed
+                await _notify("on_case_completed", broken_completed)
+            return  # 浏览器失败后直接返回，finally 块会执行 cleanup
+
+    try:
         for case in cases:
             case_id = case.get("id", 0)
             name = case.get("name", "")
@@ -75,15 +174,44 @@ async def execute_plan(
             await _notify("on_case_started", case_started)
 
             step_results: list[ExecutionEvent] = []
-            async for event in runner.run_steps(steps):
-                event.execution_id = execution_id
-                event.case_id = case_id
-                step_results.append(event)
-                yield event
-                if isinstance(event, StepStarted):
-                    await _notify("on_step_started", event)
-                elif isinstance(event, StepCompleted):
-                    await _notify("on_step_completed", event)
+            try:
+                async for event in runner.run_steps(steps):
+                    event.execution_id = execution_id
+                    event.case_id = case_id
+                    step_results.append(event)
+                    yield event
+                    if isinstance(event, StepStarted):
+                        await _notify("on_step_started", event)
+                    elif isinstance(event, StepCompleted):
+                        await _notify("on_step_completed", event)
+            except Exception as exc:
+                # Per-case 异常捕获：run_steps 内部未处理的异常（如 run_steps 本身的结构性错误）
+                # 仍能生成 CaseCompleted(broken)，不影响同批次其他 case
+                logger.error(
+                    "Case execution aborted by unhandled exception",
+                    execution_id=execution_id,
+                    case_id=case_id,
+                    case_name=name,
+                    exc_info=True,
+                )
+                # 为剩余步骤生成 broken 的 StepCompleted 事件
+                last_order = max(
+                    (e.step_order for e in step_results if isinstance(e, StepCompleted)),
+                    default=0,
+                )
+                for i in range(last_order + 1, len(steps) + 1):
+                    broken_step = StepCompleted(
+                        execution_id=execution_id,
+                        case_id=case_id,
+                        step_order=i,
+                        step_type="ui",
+                        status="broken",
+                        duration_ms=0.0,
+                        message=f"Case aborted: {_format_exception_chain(exc)}",
+                    )
+                    step_results.append(broken_step)
+                    yield broken_step
+                    await _notify("on_step_completed", broken_step)
 
             await runner.finish_case()
 

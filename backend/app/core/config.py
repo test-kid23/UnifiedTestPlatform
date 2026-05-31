@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     allure_results_dir: str = "../allure-reports/results"
     allure_report_dir: str = "../allure-reports/html"
     allure_executable: str = ""
+    screenshots_dir: str = "../allure-reports/screenshots"
 
     # Encryption
     encryption_key: str = ""

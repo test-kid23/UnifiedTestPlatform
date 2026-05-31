@@ -96,6 +96,7 @@ class ExecutionEventHandler:
                 s["response"] = event.response
                 s["validations"] = event.validations
                 s["extractions"] = event.extractions
+                s["screenshot_path"] = event.screenshot_path
                 s.pop("description", None)
                 updated = True
                 break

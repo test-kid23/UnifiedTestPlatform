@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import contextlib
+import hashlib
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from playwright.async_api import BrowserContext, Page
 
+from app.core.config import get_settings
 from app.executor.common.context import ExecutionContext
 from app.executor.ui.action_registry import get_action
 from app.executor.ui.browser_pool import BrowserPool
@@ -61,4 +66,34 @@ class UiExecutor:
                 continue
             resolved_kwargs[key] = context.resolve_all(value)
 
-        return await action(self._page, **resolved_kwargs)  # type: ignore[no-any-return]
+        try:
+            return await action(self._page, **resolved_kwargs)  # type: ignore[no-any-return]
+        except KeyError as exc:
+            raise KeyError(
+                f"UI action '{action_name}' is missing required parameter {exc}. "
+                f"Provided: {list(resolved_kwargs.keys())}"
+            ) from exc
+
+    async def capture_debug_info(self) -> dict[str, str | None]:
+        """Capture debugging info (URL, screenshot) from the current page.
+
+        Safe to call even when the page is in an error state — each access
+        is independently guarded so one failure doesn't prevent the rest.
+        """
+        info: dict[str, str | None] = {"url": None, "screenshot_path": None}
+        if self._page is None:
+            return info
+        with contextlib.suppress(Exception):
+            info["url"] = self._page.url
+        with contextlib.suppress(Exception):
+            screenshot_bytes = await self._page.screenshot()
+            settings = get_settings()
+            screenshots_dir = Path(settings.screenshots_dir)
+            screenshots_dir.mkdir(parents=True, exist_ok=True)
+            ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+            content_hash = hashlib.md5(screenshot_bytes).hexdigest()[:8]  # noqa: S324
+            filename = f"ui_error_{ts}_{content_hash}.png"
+            filepath = screenshots_dir / filename
+            filepath.write_bytes(screenshot_bytes)
+            info["screenshot_path"] = str(filepath)
+        return info

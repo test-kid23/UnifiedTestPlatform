@@ -12,6 +12,7 @@ class TestTranslateLine:
         translator = ActionTranslator()
         result = translator.translate_line('page.goto("https://example.com")')
         assert result is not None
+        assert result["type"] == "ui"
         assert result["action"] == "navigate"
         assert result["selector"] == "https://example.com"
         assert result["value"] is None
@@ -20,6 +21,7 @@ class TestTranslateLine:
         translator = ActionTranslator()
         result = translator.translate_line('page.click("#login-btn")')
         assert result is not None
+        assert result["type"] == "ui"
         assert result["action"] == "click"
         assert result["selector"] == "#login-btn"
         assert result["value"] is None
@@ -28,6 +30,7 @@ class TestTranslateLine:
         translator = ActionTranslator()
         result = translator.translate_line('page.fill("input[name=\\"username\\"]", "admin")')
         assert result is not None
+        assert result["type"] == "ui"
         assert result["action"] == "fill"
         assert result["selector"] == 'input[name="username"]'
         assert result["value"] == "admin"
@@ -41,6 +44,7 @@ class TestTranslateLine:
         translator = ActionTranslator()
         result = translator.translate_line('page.select_option("#country", "China")')
         assert result is not None
+        assert result["type"] == "ui"
         assert result["action"] == "select_option"
         assert result["selector"] == "#country"
         assert result["value"] == "China"
@@ -49,6 +53,7 @@ class TestTranslateLine:
         translator = ActionTranslator()
         result = translator.translate_line('page.press("#search-input", "Enter")')
         assert result is not None
+        assert result["type"] == "ui"
         assert result["action"] == "press"
         assert result["selector"] == "#search-input"
         assert result["value"] == "Enter"
@@ -57,6 +62,7 @@ class TestTranslateLine:
         translator = ActionTranslator()
         result = translator.translate_line('page.hover(".dropdown-menu")')
         assert result is not None
+        assert result["type"] == "ui"
         assert result["action"] == "hover"
         assert result["selector"] == ".dropdown-menu"
         assert result["value"] is None
@@ -65,6 +71,7 @@ class TestTranslateLine:
         translator = ActionTranslator()
         result = translator.translate_line('page.wait_for_selector(".loaded-content")')
         assert result is not None
+        assert result["type"] == "ui"
         assert result["action"] == "wait_for_selector"
         assert result["selector"] == ".loaded-content"
         assert result["value"] is None
@@ -78,13 +85,14 @@ class TestGenerateYAML:
 
         translator = ActionTranslator()
         steps: list[dict[str, Any]] = [
-            {"action": "navigate", "selector": "https://example.com", "value": None},
+            {"type": "ui", "action": "navigate", "selector": "https://example.com", "value": None},
             {
+                "type": "ui",
                 "action": "fill",
                 "selector": 'input[name="username"]',
                 "value": "admin",
             },
-            {"action": "click", "selector": "#login-btn", "value": None},
+            {"type": "ui", "action": "click", "selector": "#login-btn", "value": None},
         ]
         result = translator.generate_yaml(
             steps, name="登录测试", base_url="https://example.com"
@@ -93,7 +101,9 @@ class TestGenerateYAML:
         parsed = yaml.safe_load(result)
         assert parsed["name"] == "登录测试"
         assert parsed["description"] == "Playwright recording"
+        assert parsed["type"] == "ui"
         assert len(parsed["steps"]) == 3
+        assert parsed["steps"][0]["type"] == "ui"
         assert parsed["steps"][0]["action"] == "navigate"
         assert parsed["steps"][1]["action"] == "fill"
         assert parsed["steps"][1]["value"] == "admin"
@@ -107,7 +117,7 @@ class TestGenerateYAML:
     def test_generate_yaml_includes_metadata(self) -> None:
         translator = ActionTranslator()
         result = translator.generate_yaml(
-            [{"action": "navigate", "selector": "http://localhost", "value": None}],
+            [{"type": "ui", "action": "navigate", "selector": "http://localhost", "value": None}],
             name="test",
             base_url="http://localhost",
         )
